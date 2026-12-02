@@ -31,6 +31,7 @@ src/app/api/tts/route.ts          # POST 合成
 src/components/voice-studio.tsx   # 客户端主界面
 src/components/ui/                # shadcn/ui
 src/lib/db.ts                     # SQLite VoiceStore
+src/lib/body-limit.ts             # 按实际字节限制请求体
 src/lib/fish.ts                   # Fish Audio 客户端
 src/lib/request-guard.ts          # Origin/Host 校验
 src/lib/config.ts                 # 环境配置
@@ -42,12 +43,13 @@ src/lib/types.ts                  # Voice 类型
 - API route handler 全部 `runtime = "nodejs"`、`dynamic = "force-dynamic"`；SQLite 同步访问，单实例运行。
 - `VoiceStore`：WAL、`list/get/insert/update/delete`；`update` 只更新已存在记录，绝不追加；默认 `DATA_DIR/voices.db`。
 - `FishClient`：undici、可选 ProxyAgent；克隆/合成不重试；克隆 502/504 提示结果不确定；5 秒状态查询超时；MP3 MIME/帧头校验。
-- `GET /api/voices`：仅刷新 created/training；模块级 Set single-flight；失败汇总 warning；最后重读数据库。
-- `POST /api/voices`：限制 51 MiB 请求 / 50 MiB 文件，扩展名白名单；本地保存失败带声音 ID，不要重复克隆。
-- `DELETE`：只删本地 SQLite，204；前端 AlertDialog 说明 Fish Audio 声音仍保留。
+- `GET /api/voices`：仅刷新 created/training；模块级 Set single-flight；每声音 5 秒超时、整次 8 秒预算、剩余 <250ms 停止；失败汇总 warning；最后重读数据库。
+- `POST /api/voices`：`Content-Length` 预检 + `readLimitedBody` 实际字节限制（51 MiB），文件 ≤50 MiB，扩展名白名单；本地保存失败带声音 ID，不要重复克隆。
+- `POST /api/tts`：仅接受 `voice_id`/`text`；声音不存在 404、非 trained 409、输入非法 422；返回 `audio/mpeg`。
+- `DELETE`：只删本地 SQLite，成功 204、不存在 404；前端 AlertDialog 说明 Fish Audio 声音仍保留。
 - `assertLocalHost` / `assertLocalWrite`：Host 限本机；写请求 Origin 必须与 scheme+Host 同源；GET 列表也校验 Host。
 - `next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy。
-- UI：3 秒轮询最多 20 次、AbortController、Blob URL 释放、DELETE 204 不解析 JSON、失败保留输入和旧音频。
+- UI：3 秒轮询最多 20 次、AbortController（列表 30 秒、克隆/合成 200 秒）、Blob URL 释放（含 pagehide）、DELETE 204 不解析 JSON、失败保留输入和旧音频。
 
 ## 测试
 
@@ -58,7 +60,7 @@ Vitest + Testing Library；测试不访问真实 Fish。组件测试用 `// @vit
 | 变量 | 默认值 |
 | --- | --- |
 | `FISH_API_KEY` | 空（必填） |
-| `FISH_MODEL` | `s2.1-pro-free` |
+| `FISH_MODEL` | `s2.1-pro-free`（白名单见 `src/lib/config.ts`） |
 | `FISH_PROXY` | 空 |
 | `FISH_API_BASE_URL` | `https://api.fish.audio` |
 | `DATA_DIR` | `./data` |
