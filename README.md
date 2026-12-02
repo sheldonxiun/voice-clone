@@ -1,141 +1,111 @@
 # 声音克隆与文本转语音
 
-面向本机个人使用的简易工具：上传一段音频并保存克隆声音，然后选择声音、输入文字，生成语音并试听或下载 MP3。后端使用 FastAPI 和 Fish Audio HTTP API，网页使用原生 HTML、CSS、JavaScript。
+本机个人使用的语音工具：上传参考音频在 Fish Audio 创建私有声音，之后选择声音、输入文字生成 MP3。应用只监听本机，不提供登录、多用户、任务队列或生成历史。
 
-音频会上传到 Fish Audio 创建私有声音模型，并非完全本地运行。请使用你有权使用的声音素材。项目不提供登录、声音公开分享、批量任务或生成历史。
+使用 **Next.js 16 + React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui + SQLite**。
 
-## 安装与启动
+## 技术栈
 
-需要 Python 3.12 和可访问 Python 包源、Fish Audio API 的网络。以下命令在项目根目录的 PowerShell 中执行，无需激活脚本：
+- Next.js 16 App Router、React 19、TypeScript strict
+- Tailwind CSS v4、shadcn/ui（Radix primitives）
+- SQLite：Node.js 内置 `node:sqlite`，无需额外数据库服务
+- Fish Audio HTTP API（服务端调用，API Key 不进入浏览器）
+- Vitest + Testing Library
+
+需要 Node.js 24+（`node:sqlite`）和可访问 Fish Audio 的网络。
+
+## 快速开始
 
 ```powershell
-python -m venv .venv
-& './.venv/Scripts/python.exe' -m pip install -r requirements-dev.txt
+cd C:\Users\Offset\Documents\Ai_PROJ\voice-clone
+npm install
+
 Copy-Item .env.example .env
+notepad .env   # 填写 FISH_API_KEY
+
+npm run dev
 ```
 
-编辑 `.env`，填写自己的 `FISH_API_KEY`，然后启动：
+浏览器打开 `http://127.0.0.1:3000`。停止服务按 `Ctrl+C`。
 
-```powershell
-& './.venv/Scripts/python.exe' -m app
-```
-
-该入口固定使用 `127.0.0.1:8000` 和单个 worker。也可以使用等效的完整命令：
-
-```powershell
-& './.venv/Scripts/python.exe' -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
-```
-
-在浏览器中打开 `http://127.0.0.1:8000`。声音记录使用进程内锁保护，启动命令固定使用 `127.0.0.1` 和单个 worker；修改密钥、模型或代理后需重启服务。
-
-仅运行应用时可安装 `requirements.txt`；`requirements-dev.txt` 额外包含测试和格式化工具。依赖清单中的固定版本或兼容范围不代表整套依赖已通过运行验证；实际结果见 [TODO.md](TODO.md)。已有 `.venv` 时可跳过创建环境；已有 `.env` 时直接编辑，避免用示例文件覆盖配置。
-
-## 配置
-
-配置从根目录 `.env` 读取，已有系统环境变量优先。真实 `.env`、运行数据和虚拟环境已加入忽略规则。
-
-| 变量 | 用途 | 默认值 |
-| --- | --- | --- |
-| `FISH_API_KEY` | Fish Audio API 密钥，仅服务端使用 | 空，调用上游接口时提示缺失 |
-| `FISH_MODEL` | TTS 模型，使用明确的支持列表校验 | `s2.1-pro-free` |
-| `FISH_PROXY` | 可选 HTTP 或 HTTPS 代理地址 | 空，直接连接 |
-| `DATA_DIR` | 本地声音记录目录；相对路径按项目根目录解析 | 项目根目录下的 `data` |
-
-如需通过本机代理访问 Fish Audio，在 `.env` 设置：
+如需代理，在 `.env` 设置：
 
 ```dotenv
 FISH_PROXY=http://127.0.0.1:7897
 ```
 
-请确认该代理端口确实正在运行；项目不会启动代理，也不会隐式使用系统代理环境变量。模型不会在失败时自动切换为付费模型。免费模型的实际可用性、限流和账户权限以 Fish Audio 服务端为准。
+## 常用命令
 
-`FISH_PROXY` 只影响应用请求，不影响 pip 下载。安装依赖需要代理时单独执行：
-
-```powershell
-& './.venv/Scripts/python.exe' -m pip install --proxy http://127.0.0.1:7897 -r requirements-dev.txt
-```
-
-## 基本使用
-
-1. 输入声音名称，选择一个 WAV、MP3、M4A 或 Opus 音频文件，点击“克隆声音”。名称去除首尾空白后限 1–100 字符，文件不能为空且不超过 50 MiB；建议使用清晰的单人录音。
-2. 克隆完成后会自动选中新声音。新声音未就绪时，每 3 秒刷新一次状态，最多追加 20 次；就绪、失败、查询异常或离开页面后停止。暂停后可点击“刷新声音”重新查询。
-3. 输入 1–5,000 字符的文字，点击“生成语音”，完成后试听或下载 MP3。
-4. 选中任意声音后可点击“删除本地记录”；确认后只删除 `data/voices.json` 中的记录，Fish Audio 上的私有声音仍然保留，删除后需要重新克隆才能恢复。
-
-声音名称、模型 ID 和状态保存在 `data/voices.json`，重启后仍可使用。上传文件在请求结束后关闭，不额外归档；合成结果只保留在当前浏览器页面，不建立服务端音频历史。关闭浏览器页面不会删除 Fish Audio 上的私有声音；“删除本地记录”也只在本地生效，不会调用 Fish Audio 删除接口。根目录原有音频素材不会被自动上传、切片、覆盖或删除。
-
-请求期间会禁用对应操作按钮。失败时保留表单输入和上一份合成结果；新的合成成功后替换播放器与下载内容，并释放上一份音频资源。输入检查按文件扩展名判断音频类型，不识别真实编码，音频是否可处理仍由 Fish Audio 确认。
-
-## 后端接口
-
-| 方法与路径 | 输入 | 成功响应 |
-| --- | --- | --- |
-| `POST /api/voices` | `multipart/form-data`：`name`、`audio` | HTTP 201，`{"id":"...","name":"...","state":"trained"}` |
-| `GET /api/voices` | 无 | `{"voices":[...],"warning":null}`；状态查询失败时 `warning` 提供提示 |
-| `POST /api/tts` | JSON：`{"voice_id":"...","text":"你好"}` | `audio/mpeg`，文件名 `speech.mp3` |
-| `DELETE /api/voices/{id}` | 无 | HTTP 204；只删除本地记录，不删除 Fish Audio 上的私有声音 |
-
-声音状态为 `created`、`training`、`trained` 或 `failed`，只有 `trained` 可以合成。列表仅包含通过本工具保存的声音，不导入账户中其他声音。错误返回 `{"detail":"中文提示"}`。克隆和合成请求不自动重试，避免重复创建或产生重复调用。若声音已创建但本地保存失败，错误提示会提供声音 ID，请保留该 ID 并先检查本地目录权限。
-
-以下命令在另一个 PowerShell 窗口执行；上传示例使用你自己指定的文件，不会自动选择根目录素材：
-
-```powershell
-# 创建并保存私有声音，返回 id、name、state
-curl.exe -X POST http://127.0.0.1:8000/api/voices -F "name=sample" -F "audio=@C:/path/to/sample.mp3"
-
-# 查看保存的声音及状态
-Invoke-RestMethod http://127.0.0.1:8000/api/voices
-
-# 使用上一步返回且 state 为 trained 的 ID 生成 MP3
-$ttsBody = @{ voice_id = "替换为声音ID"; text = "你好，这是语音测试。" } | ConvertTo-Json -Compress
-Invoke-WebRequest -Method Post -Uri http://127.0.0.1:8000/api/tts -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($ttsBody)) -OutFile ./speech.mp3
-```
-
-## 常见问题
-
-| 现象 | 处理方式 |
+| 命令 | 用途 |
 | --- | --- |
-| 安装时报 `No matching distribution found`，启动时报 `ModuleNotFoundError` | 确认命令使用项目 `.venv`，查看 pip 前面的连接错误并检查包源、网络或代理；连接受限也可能产生找不到版本的最终提示，不能据此认定包不存在。仅创建虚拟环境不会安装应用依赖。 |
-| HTTP 503，提示缺少 `FISH_API_KEY` | 填写根目录 `.env` 后重启；确认系统环境变量没有用空值覆盖文件。 |
-| HTTP 401 / 402 / 429 | 分别检查密钥、账户额度或服务限流提示；程序不会更换模型或自动重试。 |
-| HTTP 409，声音尚未就绪 | 刷新声音状态，只有 `trained` 可合成；`failed` 需检查参考音频。 |
-| HTTP 413 / 422 | 检查文件不超过 50 MiB、扩展名、非空输入和文字长度；整个上传请求额外限制为 51 MiB。 |
-| HTTP 502 / 504，网络失败或超时 | 检查 Fish Audio 网络及 `FISH_PROXY`；上游连接超时为 10 秒，读写超时为 180 秒。克隆结果不确定时先检查 Fish Audio 上是否已创建声音，再决定重试。 |
-| 本地保存失败或记录损坏 | 检查 `DATA_DIR` 权限、磁盘空间或恢复 `voices.json` 备份；保存失败不代表远端克隆失败，保留错误中提供的 ID。 |
+| `npm run dev` | 开发服务器，固定 `127.0.0.1:3000` |
+| `npm run build` | 生产构建 |
+| `npm run start` | 启动生产构建，固定 `127.0.0.1:3000` |
+| `npm run typecheck` | TypeScript 检查 |
+| `npm test` | 运行全部 Vitest 测试 |
+| `npm run test:watch` | 监听模式 |
 
-## 开发与验证
-
-后端测试使用 Python 开发依赖。前端交互测试需要 Node.js 20 或更高版本，使用内置测试工具，无需安装 npm 包：
+单个测试文件：
 
 ```powershell
-# 自动化后端测试：使用模拟上游响应，不消耗 Fish Audio 额度
-& './.venv/Scripts/python.exe' -m pytest
-
-# 前端表单、状态轮询、错误恢复及音频资源交互：模拟 DOM 和接口
-node --test tests/frontend-flow.cjs tests/frontend.test.cjs
-
-# 可选：真实 Edge 浏览器 + 本地模拟接口验证，需要 Node 22+、Edge 和 ffmpeg
-node tests/browser-smoke.cjs
-
-# Python 代码检查与格式检查
-& './.venv/Scripts/python.exe' -m ruff check app tests
-& './.venv/Scripts/python.exe' -m ruff format --check app tests
-
-# 修改 Python 代码后按需格式化
-& './.venv/Scripts/python.exe' -m ruff format app tests
+npx vitest run src/lib/fish.test.ts
 ```
 
-Python 遵循 PEP 8，使用 Ruff 检查导入和常见错误并格式化。新增功能应补充相应测试；提交文档前检查 Markdown 标题、相对链接和命令。开发前先登记 [TODO.md](TODO.md)，完成后更新状态。
+## 配置
 
-真实验证需要有效密钥、可访问的网络和明确选择的参考音频。建议先用一段有权使用的短录音创建声音，再用一句文字验证生成、播放和下载。模拟测试通过不代表上游账户和网络已验证；实际验证进度见待办文件。
+配置从根目录 `.env`（或 `.env.local`）读取；系统环境变量优先。
 
-本次验收（2026-12-02）：119 项后端 pytest、35 项前端模拟交互测试和 Ruff 检查全部通过。Edge 真实浏览器冒烟测试 6 项通过，覆盖初始列表与空状态、320px 窄屏无溢出、multipart 克隆与刷新自动选中、MP3 解码播放、下载字节校验以及 204 删除后的页面更新。脚本只访问本地模拟接口，用 ffmpeg 生成短 MP3，产物保存在 `.cache/browser-check-*`，不会读取或修改根目录录音；可通过 `EDGE_PATH` 指定浏览器路径。
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `FISH_API_KEY` | 空 | 必填，仅服务端读取；缺失时接口返回 503 |
+| `FISH_MODEL` | `s2.1-pro-free` | 必须在 `src/lib/config.ts` 的白名单内 |
+| `FISH_PROXY` | 空 | 可选 HTTP/HTTPS 代理；只影响 Fish 请求 |
+| `FISH_API_BASE_URL` | `https://api.fish.audio` | 上游地址，通常不需要修改 |
+| `DATA_DIR` | `./data` | SQLite 数据库所在目录；相对路径按项目根解析 |
 
-真实上游验收（2026-12-02）：已使用 `demo-copy-10s.mp3` 创建私有声音（`trained`），应用合成返回 `audio/mpeg`；Edge 连接真实后端完成播放（3.27 秒）和下载（52 KB）。首次克隆请求遇到上游瞬时 502，按设计未自动重试；确认没有重复声音后重试成功。验收后服务已关闭，测试产生的重复声音已清理，上游和本地各保留 1 个验证声音。
+真实 `.env`、`data/` 和音频文件均已加入 `.gitignore`。
+
+## 功能
+
+1. 输入名称、选择 WAV/MP3/M4A/Opus 音频（最大 50 MiB）创建私有声音。
+2. 未就绪声音每 3 秒自动刷新，最多 20 次；可手动刷新。
+3. 只有 `trained` 声音可以合成；文本限制 1–5,000 字符。
+4. 生成后使用 Blob URL 播放和下载 MP3；新结果替换旧结果并释放旧 URL。
+5. “删除本地记录”只删除 SQLite 中的记录，不删除 Fish Audio 上的私有声音；删除前会确认。
+
+## 接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/api/voices` | multipart `name` + `audio`；返回 201 |
+| `GET` | `/api/voices` | 返回 `{voices, warning}`，刷新未就绪声音 |
+| `DELETE` | `/api/voices/[id]` | 只删本地记录，返回 204 |
+| `POST` | `/api/tts` | JSON `{voice_id, text}`；返回 `audio/mpeg` |
+
+错误统一返回 `{"detail":"中文提示"}`；克隆和合成不会自动重试，避免重复创建或计费。
+
+## 数据与安全
+
+- 声音记录保存在 `data/voices.db`（SQLite，WAL）；上传音频不归档。
+- 数据库写入使用“只更新已存在记录”的语义，刷新不会复活已删除记录。
+- 刷新按声音 single-flight，5 秒上游超时；单个失败降级为 `warning`。
+- 写接口校验 Origin 与 Host 同源；`GET /api/voices` 也校验本机 Host；`next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy。
+- 服务固定监听本机，不以多进程方式运行；SQLite 连接和单例按进程使用。
+
+## 验证状态（2026-12-02）
+
+- Vitest：9 个测试文件、93 项通过（数据层、Fish 客户端、API、请求防护、UI）。
+- `npm run typecheck`、`npm run build`、`npm run dev` 均通过。
+- 前端列表请求有 30 秒超时；上传按实际接收字节限制为 51 MiB；刷新总预算 8 秒；生产 CSP 不再允许 `unsafe-eval` 或任意 WebSocket。
+- 真实 Fish Audio：使用已有 `trained` 声音合成成功（MP3、44.1 kHz、约 3.3 秒）；Edge 连接 Next 页面完成播放与下载，CSP/Origin 正常。
+- 真实克隆：Next 版本次上游请求遇到一次瞬时 502，未产生重复声音，接口按设计提示“结果不确定”且不重试；克隆路径由 Fish 客户端和路由测试覆盖，建议在上游稳定后从页面重试一次。
 
 ## 目录
 
-- `app/`：服务端接口、配置、Fish Audio 客户端、本地存储和基础网页。
-- `tests/`：模拟接口与存储测试。
-- `docs/fish-audio/`：已有的 [Fish Audio 调研资料](docs/fish-audio/README.md) 和官方页面备份。
-- `data/`：运行时声音记录，不提交。
+```
+src/app/             App Router 页面与 API route handlers
+src/components/      VoiceStudio 与 shadcn/ui 组件
+src/lib/             配置、Fish 客户端、SQLite、请求防护、类型
+data/                SQLite 数据库（不提交）
+docs/fish-audio/     Fish Audio 官方文档汇总
+```
