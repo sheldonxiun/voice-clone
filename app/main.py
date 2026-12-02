@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Lock
 from typing import Annotated
 
 import httpx
@@ -9,12 +10,14 @@ from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.config import Settings
 from app.errors import AppError
 from app.fish import FishAudioClient
 from app.limits import UploadSizeLimitMiddleware
 from app.schemas import TTSRequest, Voice, VoicesResponse
+from app.security import ALLOWED_HOSTS, LocalOriginMiddleware
 from app.store import VoiceStore
 
 MAX_AUDIO_BYTES = 50 * 1024 * 1024
@@ -34,6 +37,8 @@ def create_app(
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = VoiceStore(settings.data_dir / "voices.json")
+    refresh_lock = Lock()
+    refreshing: set[str] = set()
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -53,6 +58,8 @@ def create_app(
     )
     application.state.store = store
     application.add_middleware(UploadSizeLimitMiddleware)
+    application.add_middleware(LocalOriginMiddleware)
+    application.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ALLOWED_HOSTS))
 
     @application.exception_handler(AppError)
     async def handle_app_error(_request: Request, error: AppError):
@@ -111,18 +118,35 @@ def create_app(
     @application.get("/api/voices", response_model=VoicesResponse)
     def list_voices(request: Request) -> VoicesResponse:
         voices = store.list()
-        warning = None
-        for index, voice in enumerate(voices):
+        warnings: list[str] = []
+        for voice in voices:
             if voice.state not in {"created", "training"}:
                 continue
+            with refresh_lock:
+                if voice.id in refreshing:
+                    continue
+                refreshing.add(voice.id)
             try:
-                updated = request.app.state.fish.get_voice(voice)
+                updated = request.app.state.fish.get_voice(voice, timeout=5.0)
+                # Update-only: a concurrent delete must not be undone by a stale snapshot.
+                store.update(updated)
             except AppError as error:
-                warning = error.message
-                continue
-            store.save(updated)
-            voices[index] = updated
+                warnings.append(error.message)
+            finally:
+                with refresh_lock:
+                    refreshing.discard(voice.id)
+        voices = store.list()
+        warning = "；".join(warnings) if warnings else None
         return VoicesResponse(voices=voices, warning=warning)
+
+    @application.delete("/api/voices/{voice_id}", status_code=204)
+    def delete_voice(voice_id: str) -> Response:
+        voice = store.get(voice_id)
+        if voice is None:
+            raise AppError(404, "找不到这个声音。")
+        # 只删除本地记录，不调用 Fish Audio 删除上游声音
+        store.delete(voice_id)
+        return Response(status_code=204)
 
     @application.post("/api/tts", response_class=Response)
     def synthesize(request: Request, body: TTSRequest) -> Response:

@@ -53,6 +53,7 @@ app/
   store.py       # VoiceStore：voices.json 的线程安全 JSON 持久化
   fish.py        # FishAudioClient：封装 Fish Audio HTTP API 的同步 httpx 客户端
   limits.py      # UploadSizeLimitMiddleware：在 Starlette 解析前限制上传大小
+  security.py    # LocalOriginMiddleware：Origin 校验与 CSP 等安全响应头
   main.py        # create_app()：注册路由、中间件、lifespan；模块末尾实例化 app
   __main__.py    # python -m app 入口，固定 uvicorn 参数
   static/        # index.html、app.js、style.css
@@ -61,7 +62,9 @@ app/
 ### 关键依赖关系
 
 - `main.py` 通过 `lifespan` 管理 `FishAudioClient` 生命周期，将实例挂在 `app.state.fish`；`VoiceStore` 实例挂在 `app.state.store`。
-- `VoiceStore` 用进程内 `RLock`（按解析后路径共享）保护并发写入，使用临时文件 + `os.replace` 原子写入。**不支持多进程**，启动命令固定 `workers=1`。
+- `VoiceStore` 用进程内 `RLock`（按解析后路径共享）保护并发写入，使用临时文件 + `os.replace` 原子写入。`save()` 用于创建/追加，`update()` 只替换已存在记录，避免刷新复活删除项。**不支持多进程**，启动命令固定 `workers=1`。
+- `GET /api/voices` 按声音 single-flight 刷新，短超时的 connect/pool 也不超过 5 秒；保存失败降级为 warning。
+- `LocalOriginMiddleware` 对写请求校验 Origin，`TrustedHostMiddleware` 限制本机 Host，并附加 CSP/XFO/nosniff；阻止跨站克隆和 DNS rebinding。
 - `FishAudioClient` 创建私有声音时不重试，避免重复克隆；`create_voice` 对 502/504 返回特殊提示，说明结果不确定。
 - `UploadSizeLimitMiddleware` 只拦截 `POST /api/voices`，通过向 Starlette 抛出 `MultiPartException` 触发其内部清理，再将响应替换为 413。
 - `Settings.from_env()` 优先读系统环境变量，`.env` 作为 fallback；`FISH_MODEL` 在已知列表校验，`FISH_PROXY` 校验 URL 格式。
@@ -71,14 +74,15 @@ app/
 | 方法 | 路径 | 实现要点 |
 |------|------|---------|
 | `POST /api/voices` | 克隆声音 | 验证扩展名、文件大小；先调上游，再 `store.save()`；保存失败返回 ID 供手动恢复 |
-| `GET /api/voices` | 列举声音 | 对 `created`/`training` 状态逐一查询上游并更新本地；单次查询失败不中断整体 |
+| `GET /api/voices` | 列举声音 | 对 `created`/`training` 状态逐一查询上游；single-flight，只更新已存在记录；失败汇总为 warning |
+| `DELETE /api/voices/{id}` | 删除记录 | 仅删本地记录（前端需确认），不删除 Fish Audio 上游声音；返回 204 |
 | `POST /api/tts` | 合成语音 | 仅接受 `state == "trained"`；验证返回内容含 ID3 或 MP3 帧头 |
 
 ### 测试约定
 
 - Python 测试用 pytest + httpx `MockTransport`，不调用真实 Fish Audio，不消耗额度。
 - 前端测试用 Node.js 内置 `node:test`，模拟 DOM 和 fetch，无需 npm 包。
-- 新功能同步补测试；`tests/browser-smoke.cjs` 产物保存在 `.cache/browser-check-*`，不影响根目录录音。
+- 新功能同步补测试；已覆盖 204 删除、failed/pending 可选删除、刷新竞态与 single-flight、超时上限、Origin/Host 拒绝和安全头。`tests/browser-smoke.cjs` 产物保存在 `.cache/browser-check-*`，不影响根目录录音。
 
 ## 配置速查
 

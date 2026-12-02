@@ -25,13 +25,25 @@ class FishAudioClient:
     def close(self) -> None:
         self._client.close()
 
-    def _request(self, method: str, path: str, **kwargs: object) -> httpx.Response:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        timeout: float | None = None,
+        **kwargs: object,
+    ) -> httpx.Response:
         if not self.settings.api_key:
             raise AppError(503, "尚未配置 FISH_API_KEY，请在服务端配置后重启服务。")
         headers = {
             "Authorization": f"Bearer {self.settings.api_key}",
             "model": self.settings.model,
         }
+        if timeout is not None:
+            # Keep a short status-refresh deadline from being extended by the
+            # default 10s connect/pool waits.
+            short = min(10.0, float(timeout))
+            kwargs["timeout"] = httpx.Timeout(timeout, connect=short, pool=short)
         try:
             response = self._client.request(method, path, headers=headers, **kwargs)
         except httpx.TimeoutException:
@@ -87,8 +99,8 @@ class FishAudioClient:
                 ) from None
             raise
 
-    def get_voice(self, voice: Voice) -> Voice:
-        response = self._request("GET", f"/model/{quote(voice.id, safe='')}")
+    def get_voice(self, voice: Voice, timeout: float | None = None) -> Voice:
+        response = self._request("GET", f"/model/{quote(voice.id, safe='')}", timeout=timeout)
         result = self._parse_voice(response, voice.name)
         if result.id != voice.id:
             raise AppError(502, "Fish Audio 返回的声音信息不匹配，请稍后重试。")

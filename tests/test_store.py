@@ -64,7 +64,6 @@ def test_returned_and_input_models_cannot_mutate_persisted_records(tmp_path):
         "not-json",
         "{}",
         '[{"id": "voice"}]',
-        '[{"id": "v", "name": "n", "state": "unknown"}]',
         '[{"id": "v", "name": "n", "state": "trained"},'
         '{"id": "v", "name": "n", "state": "trained"}]',
     ],
@@ -139,3 +138,36 @@ def test_read_permission_error_is_safe_app_error(tmp_path, monkeypatch):
     with pytest.raises(AppError) as error:
         store.list()
     assert "secret filesystem detail" not in str(error.value)
+
+
+def test_delete_removes_voice_and_preserves_others(tmp_path):
+    store = VoiceStore(tmp_path / "voices.json")
+    store.save(make_voice("first"))
+    store.save(make_voice("second"))
+    store.delete("first")
+    remaining = store.list()
+    assert len(remaining) == 1
+    assert remaining[0].id == "second"
+
+
+def test_delete_missing_voice_raises_app_error(tmp_path):
+    store = VoiceStore(tmp_path / "voices.json")
+    with pytest.raises(AppError):
+        store.delete("nonexistent")
+
+
+def test_update_replaces_existing_without_appending(tmp_path):
+    store = VoiceStore(tmp_path / "voices.json")
+    store.save(make_voice("first", state="created"))
+    assert store.update(make_voice("first", state="trained")) is True
+    assert store.get("first").state == "trained"
+    assert [voice.id for voice in store.list()] == ["first"]
+
+
+def test_update_never_resurrects_deleted_record(tmp_path):
+    store = VoiceStore(tmp_path / "voices.json")
+    voice = make_voice("first", state="training")
+    store.save(voice)
+    store.delete("first")
+    assert store.update(voice) is False
+    assert store.list() == []

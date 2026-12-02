@@ -44,6 +44,14 @@ class VoiceStore:
                     return voice.model_copy(deep=True)
         return None
 
+    def delete(self, voice_id: str) -> None:
+        with self._lock:
+            voices = self._read()
+            new_voices = [v for v in voices if v.id != voice_id]
+            if len(new_voices) == len(voices):
+                raise AppError(404, "找不到这个声音。")
+            self._write(new_voices)
+
     def save(self, voice: Voice) -> None:
         with self._lock:
             voices = self._read()
@@ -54,6 +62,21 @@ class VoiceStore:
             else:
                 voices.append(voice.model_copy(deep=True))
             self._write(voices)
+
+    def update(self, voice: Voice) -> bool:
+        """Replace an existing record without ever appending a new one.
+
+        Returns False when the record disappeared (for example, deleted while a
+        status refresh was in flight), so refresh must not resurrect it.
+        """
+        with self._lock:
+            voices = self._read()
+            for index, existing in enumerate(voices):
+                if existing.id == voice.id:
+                    voices[index] = voice.model_copy(deep=True)
+                    self._write(voices)
+                    return True
+            return False
 
     def _read(self) -> list[Voice]:
         try:

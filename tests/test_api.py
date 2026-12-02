@@ -1,6 +1,8 @@
 """HTTP workflows against a fake Fish Audio service; no billable requests."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from threading import Event, Lock
 
 import httpx
 import pytest
@@ -21,7 +23,7 @@ def settings(tmp_path):
 @contextmanager
 def api(settings, handler):
     application = create_app(settings, transport=httpx.MockTransport(handler))
-    with TestClient(application) as client:
+    with TestClient(application, base_url="http://127.0.0.1") as client:
         yield client
 
 
@@ -29,11 +31,12 @@ def model(state="trained", voice_id="voice-1"):
     return {"_id": voice_id, "title": "远端名称", "state": state}
 
 
-def upload(client, name="我的声音", filename="sample.mp3", content=b"ID3sample"):
+def upload(client, name="我的声音", filename="sample.mp3", content=b"ID3sample", headers=None):
     return client.post(
         "/api/voices",
         data={"name": name},
         files={"audio": (filename, content, "audio/mpeg")},
+        headers=headers,
     )
 
 
@@ -268,3 +271,121 @@ def test_tts_network_failure_returns_safe_http_error(settings, exception, status
         assert "test-only-secret" not in response.text
         assert isinstance(response.json()["detail"], str)
     assert len(calls) == 1
+
+
+def test_delete_voice_removes_local_record(settings):
+    with api(settings, lambda r: httpx.Response(200, json=model())) as client:
+        upload(client)
+        assert len(client.get("/api/voices").json()["voices"]) == 1
+        response = client.delete("/api/voices/voice-1")
+        assert response.status_code == 204
+        assert client.get("/api/voices").json()["voices"] == []
+
+
+def test_delete_unknown_voice_returns_404(settings):
+    with api(settings, lambda r: pytest.fail("delete must not call upstream")) as client:
+        assert client.delete("/api/voices/nonexistent").status_code == 404
+
+
+def test_refresh_does_not_resurrect_voice_deleted_during_query(settings):
+    started = Event()
+    release = Event()
+
+    def fish(request):
+        if request.url.path == "/model":
+            return httpx.Response(200, json=model("created"))
+        assert request.url.path == "/model/voice-1"
+        started.set()
+        assert release.wait(5), "refresh test timed out"
+        return httpx.Response(200, json=model("trained"))
+
+    with api(settings, fish) as client:
+        upload(client)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            refresh = pool.submit(client.get, "/api/voices")
+            assert started.wait(5)
+            client.app.state.store.delete("voice-1")
+            release.set()
+            response = refresh.result(timeout=5)
+        assert response.status_code == 200
+        assert response.json()["voices"] == []
+        assert client.app.state.store.get("voice-1") is None
+
+
+def test_concurrent_refresh_queries_each_voice_once(settings):
+    started = Event()
+    release = Event()
+    calls = []
+    lock = Lock()
+
+    def fish(request):
+        if request.url.path == "/model":
+            return httpx.Response(200, json=model("created"))
+        with lock:
+            calls.append(request.url.path)
+        started.set()
+        assert release.wait(5), "dedupe test timed out"
+        return httpx.Response(200, json=model("trained"))
+
+    with api(settings, fish) as client:
+        upload(client)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(client.get, "/api/voices")
+            assert started.wait(5)
+            second = pool.submit(client.get, "/api/voices")
+            second_response = second.result(timeout=5)
+            release.set()
+            first_response = first.result(timeout=5)
+        assert calls == ["/model/voice-1"]
+        assert second_response.json()["voices"][0]["state"] == "created"
+        assert first_response.json()["voices"][0]["state"] == "trained"
+
+
+def test_refresh_save_failure_becomes_warning_and_keeps_local_state(settings, monkeypatch):
+    def fish(request):
+        if request.url.path == "/model":
+            return httpx.Response(200, json=model("created"))
+        return httpx.Response(200, json=model("trained"))
+
+    with api(settings, fish) as client:
+        upload(client)
+
+        def fail_update(_voice):
+            raise AppError(500, "无法保存声音记录")
+
+        monkeypatch.setattr(client.app.state.store, "update", fail_update)
+        response = client.get("/api/voices")
+        assert response.status_code == 200
+        assert response.json()["voices"][0]["state"] == "created"
+        assert "无法保存声音记录" in response.json()["warning"]
+
+
+def test_security_headers_on_local_page(settings):
+    with api(settings, lambda r: pytest.fail("Static page must not call Fish")) as client:
+        response = client.get("/")
+        assert response.status_code == 200
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+
+
+@pytest.mark.parametrize("origin", ["https://evil.example", "null", "http://127.0.0.1:9999"])
+def test_cross_site_write_is_rejected_without_upstream(settings, origin):
+    with api(settings, lambda r: pytest.fail("Cross-site write reached Fish")) as client:
+        response = upload(client, headers={"origin": origin})
+        assert response.status_code == 403
+        assert "只接受来自本机页面" in response.json()["detail"]
+
+
+def test_same_origin_write_is_allowed(settings):
+    with api(settings, lambda r: httpx.Response(200, json=model())) as client:
+        response = upload(client, headers={"origin": "http://127.0.0.1"})
+        assert response.status_code == 201
+
+
+def test_unknown_host_is_rejected(settings):
+    with api(settings, lambda r: pytest.fail("Unknown host reached Fish")) as client:
+        response = client.get("/api/voices", headers={"host": "evil.example"})
+        assert response.status_code == 400
+        assert response.text == "Invalid host header"

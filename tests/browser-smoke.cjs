@@ -38,6 +38,12 @@ const server = http.createServer(async (request, response) => {
     voices = [voice];
     return setTimeout(() => send(201, voice), 100);
   }
+  if (request.url === "/api/voices/browser-voice" && request.method === "DELETE") {
+    voices = voices.filter(voice => voice.id !== "browser-voice");
+    response.writeHead(204, { "cache-control": "no-store" });
+    response.end();
+    return;
+  }
   if (request.url === "/api/tts" && request.method === "POST") {
     ttsCalls += 1;
     const chunks = [];
@@ -154,7 +160,7 @@ async function main() {
   await waitFor('!document.getElementById("result").hidden && !document.getElementById("generate-button").disabled');
   assert.equal(ttsCalls, 1);
   await waitFor('document.getElementById("audio-player").readyState >= 2');
-  const playback = await evaluate('(async () => { const player = document.getElementById("audio-player"); await player.play(); await new Promise(resolve => setTimeout(resolve, 120)); const value = { duration: player.duration, time: player.currentTime, error: player.error?.code || null, source: player.src, download: document.getElementById("download-link").href }; player.pause(); return value; })()');
+  const playback = await evaluate('(async () => { const player = document.getElementById("audio-player"); await player.play(); const started = Date.now(); while (player.currentTime === 0 && Date.now() - started < 1500) await new Promise(resolve => setTimeout(resolve, 20)); const value = { duration: player.duration, time: player.currentTime, error: player.error?.code || null, source: player.src, download: document.getElementById("download-link").href }; player.pause(); return value; })()');
   assert.ok(playback.duration > 0);
   assert.ok(playback.time > 0);
   assert.equal(playback.error, null);
@@ -174,6 +180,12 @@ async function main() {
   await evaluate('document.getElementById("speech-form").requestSubmit()');
   await waitFor('document.getElementById("audio-player").src !== ' + JSON.stringify(playback.source) + ' && !document.getElementById("generate-button").disabled');
   console.log("PASS browser: downloaded bytes match, failure preserves audio/input, manual retry succeeds");
+  await evaluate('window.confirm = () => true');
+  await evaluate('document.getElementById("delete-button").click()');
+  await waitFor('document.getElementById("voice-select").value === "" && document.getElementById("voice-status").textContent.includes("本地记录已删除")');
+  assert.equal(await evaluate('document.getElementById("voice-select").disabled'), true);
+  assert.equal(await evaluate('document.getElementById("delete-button").disabled'), true);
+  console.log("PASS browser: 204 delete removes local record and updates the page");
   console.log("Artifacts: " + path.relative(root, artifacts));
 }
 main().catch(error => {

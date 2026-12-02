@@ -81,9 +81,10 @@ async function boot(initialVoices = [], warning = null) {
   const requests = [];
   const responses = [list(initialVoices, warning)];
   const windowListeners = new Map();
+  const window = { addEventListener: (name, callback) => windowListeners.set(name, callback), confirm: () => true };
   const context = {
     document: { getElementById: el, createElement: () => new Element() },
-    window: { addEventListener: (name, callback) => windowListeners.set(name, callback) },
+    window,
     AbortController,
     FormData: class {
       values = new Map();
@@ -111,7 +112,7 @@ async function boot(initialVoices = [], warning = null) {
   vm.runInNewContext(source, context, { filename: "app.js" });
   await settle();
   return {
-    el, timers, revoked, requests,
+    el, timers, revoked, requests, window,
     enqueue: (...values) => responses.push(...values),
     async fireTimer(delay) {
       const entry = [...timers].find(([, timer]) => timer.delay === delay);
@@ -378,4 +379,48 @@ test("non-JSON errors are readable and do not replace audio", async () => {
   assert.match(h.el("speech-status").textContent, /无法读取/);
   assert.equal(h.el("result").hidden, true);
   assert.equal(h.el("generate-button").disabled, false);
+});
+
+test("delete succeeds on 204 and stops pending polling", async () => {
+  const h = await boot([{ ...pending }]);
+  assert.equal(h.el("voice-select").disabled, false);
+  assert.equal(h.el("delete-button").disabled, false);
+  h.enqueue(new Response(null, { status: 204 }));
+  await h.el("delete-button").emit("click");
+  assert.equal(h.requests[1].options.method, "DELETE");
+  assert.match(h.el("voice-status").textContent, /本地记录已删除/);
+  assert.equal(h.el("voice-select").children.length, 1);
+  assert.equal(h.el("voice-select").value, "");
+  assert.equal(h.el("voice-select").disabled, true);
+  assert.equal(h.el("delete-button").disabled, true);
+  assert.equal(h.timers.size, 0);
+});
+
+test("cancelled delete keeps the voice and its polling timer", async () => {
+  const h = await boot([pending]);
+  h.window.confirm = () => false;
+  await h.el("delete-button").emit("click");
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.el("voice-select").value, pending.id);
+  assert.equal([...h.timers.values()].some((timer) => timer.delay === 3000), true);
+});
+
+test("failed and pending voices stay selectable for deletion, not synthesis", async () => {
+  const failed = { ...ready, id: "voice-3", name: "失败声音", state: "failed" };
+  const h = await boot([ready, failed]);
+  const option = h.el("voice-select").children.find((item) => item.value === failed.id);
+  assert.equal(option.disabled, false);
+  h.el("voice-select").value = failed.id;
+  await h.el("voice-select").emit("change");
+  assert.equal(h.el("delete-button").disabled, false);
+  assert.equal(h.el("generate-button").disabled, true);
+});
+
+test("delete errors keep the record and re-enable actions", async () => {
+  const h = await boot([ready]);
+  h.enqueue(json({ detail: "找不到这个声音。" }, 404));
+  await h.el("delete-button").emit("click");
+  assert.match(h.el("voice-status").textContent, /找不到这个声音/);
+  assert.equal(h.el("voice-select").value, ready.id);
+  assert.equal(h.el("delete-button").disabled, false);
 });

@@ -1,14 +1,21 @@
-from typing import Annotated, Literal
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
-VoiceState = Literal["created", "training", "trained", "failed"]
+KNOWN_STATES = {"created", "training", "trained", "failed"}
+
+VoiceState = str
 
 
 class Voice(BaseModel):
     id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    state: VoiceState
+    state: str
+
+    @field_validator("state")
+    @classmethod
+    def normalize_state(cls, v: str) -> str:
+        return v if v in KNOWN_STATES else "created"
 
 
 class VoicesResponse(BaseModel):

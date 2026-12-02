@@ -9,6 +9,7 @@
   const cloneStatus = $("clone-status");
   const voiceSelect = $("voice-select");
   const refreshButton = $("refresh-button");
+  const deleteButton = $("delete-button");
   const voiceStatus = $("voice-status");
   const speechForm = $("speech-form");
   const textInput = $("speech-text");
@@ -47,7 +48,8 @@
     cloneForm.setAttribute("aria-busy", String(cloneBusy));
     refreshButton.disabled = listBusy || cloneBusy;
     const selected = voices.find((voice) => voice.id === voiceSelect.value);
-    voiceSelect.disabled = !voices.some((voice) => voice.state === "trained");
+    voiceSelect.disabled = !voices.length;
+    deleteButton.disabled = listBusy || cloneBusy || speechBusy || !selected;
     generateButton.disabled = speechBusy || !selected || selected.state !== "trained";
     generateButton.textContent = speechBusy ? "正在生成…" : "生成语音";
     speechForm.setAttribute("aria-busy", String(speechBusy));
@@ -67,7 +69,6 @@
         const option = document.createElement("option");
         option.value = voice.id;
         option.textContent = voice.name + "（" + states[voice.state] + "）";
-        option.disabled = voice.state !== "trained";
         voiceSelect.append(option);
       }
       const preferred = voices.find((voice) => voice.id === preferredVoiceId);
@@ -100,6 +101,7 @@
         if (!blob.size) throw new Error("服务返回的音频为空，请稍后重试。");
         return blob;
       }
+      if (response.status === 204) return null;
       let data;
       try {
         data = await response.json();
@@ -262,6 +264,38 @@
   });
 
   refreshButton.addEventListener("click", () => loadVoices({ restart: true }));
+
+  deleteButton.addEventListener("click", async () => {
+    if (!active || listBusy || cloneBusy || speechBusy) return;
+    const voiceId = voiceSelect.value;
+    const voice = voices.find((v) => v.id === voiceId);
+    if (!voice) return;
+    if (!window.confirm("删除本地记录不会删除 Fish Audio 上的私有声音，删除后需要重新克隆才能恢复。确定删除吗？")) return;
+    stopPolling();
+    const version = pageVersion;
+    listBusy = true;
+    listVersion += 1;
+    if (listController) listController.abort();
+    listController = null;
+    updateButtons();
+    status(voiceStatus, "正在删除声音…");
+    try {
+      await request(`/api/voices/${encodeURIComponent(voiceId)}`, { method: "DELETE" });
+      if (!current(version)) return;
+      voices = voices.filter((v) => v.id !== voiceId);
+      if (preferredVoiceId === voiceId) preferredVoiceId = null;
+      renderVoices();
+      status(voiceStatus, "本地记录已删除；Fish Audio 上的私有声音未删除。");
+    } catch (error) {
+      if (current(version)) status(voiceStatus, error.message, true);
+    } finally {
+      if (current(version)) {
+        listBusy = false;
+        updateButtons();
+      }
+    }
+  });
+
   voiceSelect.addEventListener("change", () => {
     preferredVoiceId = null;
     updateButtons();

@@ -142,9 +142,7 @@ def test_missing_key_does_not_make_request():
         client.close()
 
 
-@pytest.mark.parametrize(
-    "data", [[], {}, {"_id": "id", "state": "unknown"}, {"_id": "", "state": "trained"}]
-)
+@pytest.mark.parametrize("data", [[], {}, {"_id": "", "state": "trained"}])
 def test_invalid_voice_responses(data):
     client = make_client(lambda request: httpx.Response(200, json=data))
     try:
@@ -185,7 +183,7 @@ def test_uncertain_clone_result_warns_about_duplicate_creation(failure):
             raise httpx.ReadTimeout("sensitive details", request=request)
         if failure == "network":
             raise httpx.ConnectError("sensitive details", request=request)
-        return httpx.Response(200, json={"_id": "untrusted", "state": "bad-state"})
+        return httpx.Response(200, text="untrusted invalid json")
 
     client = make_client(handle)
     try:
@@ -232,3 +230,18 @@ def test_octet_stream_accepts_mp3_header(content):
         assert client.synthesize("voice-1", "text") == content
     finally:
         client.close()
+
+
+def test_status_refresh_timeout_caps_connect_and_pool():
+    seen = {}
+
+    def handle(request):
+        seen.update(request.extensions.get("timeout", {}))
+        return httpx.Response(200, json={"_id": "voice-1", "state": "trained"})
+
+    client = make_client(handle)
+    try:
+        client.get_voice(Voice(id="voice-1", name="name", state="created"), timeout=5.0)
+    finally:
+        client.close()
+    assert seen == {"connect": 5.0, "read": 5.0, "write": 5.0, "pool": 5.0}
