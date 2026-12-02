@@ -1,0 +1,337 @@
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.fish.audio/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Overview
+
+> Fish Audio Python SDK for text-to-speech and voice cloning
+
+![python.png](https://raw.githubusercontent.com/fishaudio/fish-audio-python/refs/heads/main/.github/assets/python.png)
+
+# Fish Audio Python SDK
+
+[![PyPI version](https://img.shields.io/pypi/v/fish-audio-sdk.svg)](https://badge.fury.io/py/fish-audio-sdk)
+[![Python Version](https://img.shields.io/badge/python-3.9+-blue)](https://pypi.org/project/fish-audio-sdk/)
+[![PyPI - Downloads](https://img.shields.io/pypi/dm/fish-audio-sdk)](https://pypi.org/project/fish-audio-sdk/)
+[![codecov](https://img.shields.io/codecov/c/github/fishaudio/fish-audio-python)](https://codecov.io/gh/fishaudio/fish-audio-python)
+[![License](https://img.shields.io/github/license/fishaudio/fish-audio-python)](https://github.com/fishaudio/fish-audio-python/blob/main/LICENSE)
+
+The official Python library for the Fish Audio API
+
+**Documentation:** [Python SDK Guide](https://docs.fish.audio/developer-guide/sdk-guide/python/) | [API Reference](https://docs.fish.audio/api-reference/sdk/python/)
+
+> [!IMPORTANT]
+>
+> ## Changes to PyPI Versioning
+>
+> For existing users on Fish Audio Python SDK, please note that the starting version is now `1.0.0`. The last version before this was `2025.6.3`. You may need to adjust your version constraints accordingly.
+>
+> The original API in the `fish_audio_sdk` package has NOT been removed, but you will not receive any updates if you continue using the old versioning scheme.
+>
+> The simplest fix is to update your dependency to `fish-audio-sdk>=1.0.0` to continue receiving updates, or by pinning to a specific version like `fish-audio-sdk==1.0.0` when installing via your package manager. There are no changes to the API itself in this transition.
+>
+> If you're using the legacy `fish_audio_sdk` and would like to switch to the newer, more robust `fishaudio` package, see the [migration guide](https://docs.fish.audio/archive/python-sdk-legacy/migration-guide) to upgrade.
+
+## Installation
+
+```bash theme={null}
+pip install fish-audio-sdk
+
+# With audio playback utilities
+pip install "fish-audio-sdk[utils]"
+```
+
+## Authentication
+
+Get your API key from [Get Started](https://fish.audio/app/developers/get-started/?utm_source=docs\&utm_medium=python-sdk\&utm_content=get-api-key):
+
+```bash theme={null}
+export FISH_API_KEY=your_api_key_here
+```
+
+Or provide directly:
+
+```python theme={null}
+from fishaudio import FishAudio
+
+client = FishAudio(api_key="your_api_key")
+```
+
+## Quick Start
+
+Most examples on this page pass `model="s2.1-pro-free"`, the free model, so they work before you add API credit. Without `model=`, the SDK uses a paid model.
+
+**Synchronous:**
+
+```python theme={null}
+from fishaudio import FishAudio
+from fishaudio.utils import play, save
+
+client = FishAudio()
+
+# Generate audio
+audio = client.tts.convert(text="Hello, world!", model="s2.1-pro-free")
+
+# Play or save
+play(audio)
+save(audio, "output.mp3")
+```
+
+**Asynchronous:**
+
+```python theme={null}
+import asyncio
+from fishaudio import AsyncFishAudio
+from fishaudio.utils import play, save
+
+async def main():
+    client = AsyncFishAudio()
+    audio = await client.tts.convert(text="Hello, world!", model="s2.1-pro-free")
+    play(audio)
+    save(audio, "output.mp3")
+
+asyncio.run(main())
+```
+
+## Core Features
+
+### Text-to-Speech
+
+**With custom voice:**
+
+```python theme={null}
+# Use a specific voice by ID
+audio = client.tts.convert(
+    text="Custom voice",
+    reference_id="9a9cf47702da476aa4629e2506d4a857",
+    model="s2.1-pro-free",
+)
+```
+
+**With speed control:**
+
+```python theme={null}
+audio = client.tts.convert(
+    text="Speaking faster!",
+    speed=1.5,  # 1.5x speed
+    model="s2.1-pro-free",
+)
+```
+
+**Reusable configuration:**
+
+```python theme={null}
+from fishaudio.types import TTSConfig, Prosody
+
+config = TTSConfig(
+    prosody=Prosody(speed=1.2, volume=-5),
+    reference_id="933563129e564b19a115bedd57b7406a",
+    format="wav",
+    latency="balanced"
+)
+
+# Reuse across generations
+audio1 = client.tts.convert(text="First message", config=config, model="s2.1-pro-free")
+audio2 = client.tts.convert(text="Second message", config=config, model="s2.1-pro-free")
+```
+
+**Chunk-by-chunk processing:**
+
+```python theme={null}
+# Stream and process chunks as they arrive
+for chunk in client.tts.stream(text="Long content...", model="s2.1-pro-free"):
+    send_to_websocket(chunk)
+
+# Or collect all chunks
+audio = client.tts.stream(text="Hello!", model="s2.1-pro-free").collect()
+```
+
+**Word-level timestamps** (`fish-audio-sdk` 1.6.0 or later):
+
+```python theme={null}
+from fishaudio.utils import save
+
+# Audio plus the start and end time of every word
+result = client.tts.convert_with_timestamps(
+    text="Hello! Welcome to Fish Audio.",
+    model="s2.1-pro-free",
+)
+save(result.audio, "output.mp3")
+
+for segment in result.segments:
+    print(f"{segment.start:.2f}s - {segment.end:.2f}s  {segment.text}")
+```
+
+`client.tts.stream_with_timestamps()` yields audio and timings while they arrive.
+
+[Learn more](https://docs.fish.audio/features/text-to-speech.md)
+
+### Speech-to-Text
+
+```python theme={null}
+# Transcribe audio with transcribe-1-pro (recommended).
+# Without model, the request runs on transcribe-1.
+# The model argument requires fish-audio-sdk 1.5.0 or later.
+with open("audio.wav", "rb") as f:
+    result = client.asr.transcribe(
+        audio=f.read(),
+        language="en",
+        model="transcribe-1-pro",
+    )
+
+print(result.text)
+
+# Access timestamped segments
+for segment in result.segments:
+    print(f"[{segment.start:.2f}s - {segment.end:.2f}s] {segment.text}")
+```
+
+[Learn more](https://docs.fish.audio/features/speech-to-text.md)
+
+**Realtime (Preview)** (`fish-audio-sdk` 1.5.0 or later): stream 16-bit mono PCM to `transcribe-stream-1` in 20 to 40 ms chunks and read the transcript turn by turn.
+
+```python theme={null}
+import wave
+
+def audio_chunks():
+    with wave.open("speech.wav", "rb") as wav:  # 16-bit mono PCM, 16 kHz
+        while chunk := wav.readframes(640):  # 40 ms
+            yield chunk
+
+# diarize=False removes the speaker tag that the text starts with by default
+for event in client.asr.stream_websocket(
+    audio_chunks(), sample_rate=16000, drafts=True, diarize=False
+):
+    if event.type == "draft":  # live text of the open turn, not final
+        print("...", event.text)
+    elif event.type == "committed":  # final transcript of the turn
+        print(event.text)
+```
+
+[Learn more](https://docs.fish.audio/features/speech-to-text/realtime.md)
+
+### Real-time Streaming
+
+Stream dynamically generated text for conversational AI and live applications:
+
+**Synchronous:**
+
+```python theme={null}
+def text_chunks():
+    yield "Hello, "
+    yield "this is "
+    yield "streaming!"
+
+audio_stream = client.tts.stream_websocket(text_chunks(), latency="balanced", model="s2.1-pro-free")
+play(audio_stream)
+```
+
+**Asynchronous:**
+
+```python theme={null}
+import asyncio
+from fishaudio import AsyncFishAudio
+
+async def text_chunks():
+    yield "Hello, "
+    yield "this is "
+    yield "streaming!"
+
+async def main():
+    async with AsyncFishAudio() as client:
+        # stream_websocket is an async generator: iterate it, don't await the call
+        audio_stream = client.tts.stream_websocket(text_chunks(), latency="balanced", model="s2.1-pro-free")
+        with open("out.mp3", "wb") as f:
+            async for chunk in audio_stream:
+                f.write(chunk)
+
+asyncio.run(main())
+```
+
+[Learn more](https://docs.fish.audio/features/realtime-streaming.md)
+
+### Voice Cloning
+
+**Instant cloning:**
+
+```python theme={null}
+from fishaudio.types import ReferenceAudio
+
+# Clone voice on-the-fly
+with open("reference.wav", "rb") as f:
+    audio = client.tts.convert(
+        text="Cloned voice speaking",
+        references=[ReferenceAudio(
+            audio=f.read(),
+            text="Text spoken in reference"
+        )],
+        model="s2.1-pro-free",
+    )
+```
+
+**Persistent voice models:**
+
+```python theme={null}
+# Create voice model for reuse
+with open("voice_sample.wav", "rb") as f:
+    voice = client.voices.create(
+        title="My Voice",
+        voices=[f.read()],
+        description="Custom voice clone"
+    )
+
+# Use the created model
+audio = client.tts.convert(
+    text="Using my saved voice",
+    reference_id=voice.id
+)
+```
+
+[Learn more](https://docs.fish.audio/features/voice-cloning.md)
+
+## Resource Clients
+
+| Resource | Description | Key Methods |
+| - | - | - |
+| `client.tts` | Text-to-speech | `convert()`, `stream()`, `convert_with_timestamps()`, `stream_with_timestamps()`, `stream_websocket()` |
+| `client.asr` | Speech recognition | `transcribe()`, `stream_websocket()` |
+| `client.voices` | Voice management | `list()`, `get()`, `create()`, `update()`, `delete()` |
+| `client.account` | Account info | `get_credits()`, `get_package()` |
+
+## Error Handling
+
+```python theme={null}
+from fishaudio.exceptions import (
+    AuthenticationError,
+    RateLimitError,
+    NotFoundError,
+    APIError,
+    FishAudioError,
+)
+
+try:
+    audio = client.tts.convert(text="Hello!", model="s2.1-pro-free")
+except AuthenticationError:
+    print("Invalid API key")
+except RateLimitError:
+    print("Rate limit exceeded")
+except NotFoundError:
+    print("Voice model not found")
+except APIError as e:
+    print(f"API error {e.status}: {e.message}")  # any other HTTP error, including 422 validation
+except FishAudioError as e:
+    print(f"SDK error: {e}")
+```
+
+## Resources
+
+* **Documentation:** [SDK Guide](https://docs.fish.audio/developer-guide/sdk-guide/python/) | [API Reference](https://docs.fish.audio/api-reference/sdk/python/)
+* **Package:** [PyPI](https://pypi.org/project/fish-audio-sdk/) | [GitHub](https://github.com/fishaudio/fish-audio-python)
+* **Legacy SDK:** [Documentation](https://docs.fish.audio/archive/python-sdk-legacy.md) | [Migration Guide](https://docs.fish.audio/archive/python-sdk-legacy/migration-guide)
+
+## License
+
+This project is licensed under the Apache-2.0 License - see the [LICENSE](LICENSE) file for details.
+
+
+This documentation is built and hosted on [Mintlify](https://mintlify.com), a developer documentation platform.

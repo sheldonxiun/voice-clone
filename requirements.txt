@@ -1,0 +1,9 @@
+# Compatibility ranges for packages not yet installable in this environment.
+# Exact versions will be locked after a successful full installation and test run.
+fastapi>=0.115,<1
+pydantic>=2.7,<3
+uvicorn>=0.30,<1
+httpx==0.28.1
+python-multipart>=0.0.20,<1
+python-dotenv>=1,<2
+
