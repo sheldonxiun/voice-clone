@@ -1,4 +1,5 @@
 .venv/
+.openidea/
 __pycache__/
 *.py[cod]
 .pytest_cache/
