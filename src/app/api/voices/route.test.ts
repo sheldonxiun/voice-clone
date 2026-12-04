@@ -51,6 +51,28 @@ beforeEach(() => {
 });
 
 describe("POST /api/voices", () => {
+  it("同名请求在第一个请求落库前返回 409", async () => {
+    const saving = Promise.withResolvers<void>();
+    fishMock.createVoice.mockResolvedValue(voice);
+    storeMock.insert.mockReturnValueOnce(saving.promise);
+    const file = audioFile(makeWav(30), "sample.wav", "audio/wav");
+    const first = POST(cloneRequest("Voice", [file]));
+    try {
+      await vi.waitFor(() => expect(storeMock.insert).toHaveBeenCalledOnce());
+      expect((await POST(cloneRequest(" ＶＯＩＣＥ ", [file]))).status).toBe(409);
+      expect(fishMock.createVoice).toHaveBeenCalledOnce();
+    } finally {
+      saving.resolve();
+    }
+    expect((await first).status).toBe(201);
+  });
+
+  it.each([30, 90])("接受边界时长 %s 秒", async (seconds) => {
+    fishMock.createVoice.mockResolvedValue(voice);
+    const file = audioFile(makeWav(seconds), "sample.wav", "audio/wav");
+    expect((await POST(cloneRequest("边界", [file]))).status).toBe(201);
+  });
+
   it("创建成功后返回 201 与声音记录", async () => {
     fishMock.createVoice.mockResolvedValue(voice);
     storeMock.insert.mockResolvedValue(undefined);
@@ -110,7 +132,7 @@ describe("POST /api/voices", () => {
   });
 
   it("音频短于 30 秒时返回 422", async () => {
-    const file = audioFile(makeWav(29), "short.wav", "audio/wav");
+    const file = audioFile(makeWav(29.6), "short.wav", "audio/wav");
 
     const response = await POST(cloneRequest("旁白", [file]));
 
@@ -120,7 +142,7 @@ describe("POST /api/voices", () => {
   });
 
   it("音频长于 90 秒时返回 422", async () => {
-    const file = audioFile(makeMp3(91), "long.mp3", "audio/mpeg");
+    const file = audioFile(makeMp3(90.4), "long.mp3", "audio/mpeg");
 
     const response = await POST(cloneRequest("旁白", [file]));
 
@@ -214,6 +236,26 @@ describe("GET /api/voices", () => {
     expect(storeMock.update).toHaveBeenCalledWith({ ...voice, state: "trained" });
     expect(await first.json()).toEqual({ voices: [{ ...voice, state: "trained" }], warning: null });
     expect(second.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("刷新预算耗尽后下一轮优先查询剩余声音", async () => {
+    const voices = ["first", "second", "third"].map((id) => ({ ...voice, id }));
+    storeMock.list.mockResolvedValue(voices);
+    let now = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    fishMock.getVoice.mockImplementation(async (_voice: Voice, timeout: number) => {
+      now += timeout;
+      throw new Error("timeout");
+    });
+    try {
+      await GET(new Request(url));
+      await GET(new Request(url));
+      expect(fishMock.getVoice.mock.calls.map(([item]) => item.id)).toEqual([
+        "first", "second", "third", "first",
+      ]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("单个刷新失败汇总为 warning 并仍返回列表", async () => {

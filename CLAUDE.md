@@ -17,6 +17,7 @@ npm run build
 npm run start
 npm run typecheck
 npm test
+node scripts/voices-e2e.mjs          # 先构建，使用 Edge 和本地模拟上游验收创建、删除
 npm run test:watch            # 监听模式
 npx vitest run src/lib/fish.test.ts
 ```
@@ -46,8 +47,8 @@ src/lib/types.ts                  # Voice 类型
 - API route handler 全部 `runtime = "nodejs"`、`dynamic = "force-dynamic"`；SQLite 同步访问，单实例运行。
 - `VoiceStore`：WAL、`list/get/insert/update/delete`；`update` 只更新已存在记录，绝不追加；默认 `DATA_DIR/voices.db`。
 - `FishClient`：undici、可选 ProxyAgent；multipart 必须使用 undici 的 `FormData`（混用全局 FormData 会退化为 text/plain、上游 415/502）；克隆/合成不重试；克隆 502/504 提示结果不确定；5 秒状态查询超时；MP3 MIME/帧头校验。
-- `GET /api/voices`：仅刷新 created/training；模块级 Set single-flight；每声音 5 秒超时、整次 8 秒预算、剩余 <250ms 停止；失败汇总 warning；最后重读数据库。
-- `POST /api/voices`：`Content-Length` 预检 + `readLimitedBody` 实际字节限制（51 MiB）；名称 1–100、规范化后查重（同名 409），仅 1 个文件，限 MP3/WAV，时长 30–90 秒；本地保存失败带声音 ID，不要重复克隆。
+- `GET /api/voices`：仅刷新 created/training；模块级 Set single-flight（预算耗尽后下轮从首个未处理模型继续）；每声音 5 秒超时、整次 8 秒预算、剩余 <250ms 停止；失败汇总 warning；最后重读数据库。
+- `POST /api/voices`：`Content-Length` 预检 + `readLimitedBody` 实际字节限制（51 MiB）；名称 1–100、规范化后查重，创建期间占用名称键（同名 409），仅 1 个文件，限 MP3/WAV，时长 30–90 秒；本地保存失败带声音 ID，不要重复克隆。
 - `POST /api/tts`：仅接受 `voice_id`/`text`；声音不存在 404、非 trained 409、输入非法 422；返回 `audio/mpeg`。
 - `DELETE`：先删 Fish Audio 上游（404 视为已删除），再删本地 SQLite，成功 204、本地不存在 404；上游失败保留本地；AlertDialog 提示不可恢复。
 - `assertLocalHost` / `assertLocalWrite`：Host 限本机；写请求 Origin 必须与 scheme+Host 同源；GET 列表也校验 Host。

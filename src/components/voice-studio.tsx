@@ -124,8 +124,7 @@ function toErrorMessage(error: unknown): string {
 }
 
 function isDurationOutOfRange(duration: number): boolean {
-  const rounded = Math.round(duration);
-  return rounded < MIN_AUDIO_DURATION_SECONDS || rounded > MAX_AUDIO_DURATION_SECONDS;
+  return duration < MIN_AUDIO_DURATION_SECONDS || duration > MAX_AUDIO_DURATION_SECONDS;
 }
 
 function durationMessage(duration: number): string {
@@ -277,6 +276,7 @@ function ModelCard({
           </Button>
         )}
         <Button
+          aria-label={`删除模型 ${voice.name}`}
           onClick={onDelete}
           size="sm"
           variant="ghost"
@@ -1341,7 +1341,7 @@ export function VoiceStudio() {
           <AlertDialogHeader>
             <AlertDialogTitle className="text-white">删除声音模型</AlertDialogTitle>
             <AlertDialogDescription className="text-purple-200/60">
-              此操作将永久删除该声音模型，无法恢复。确定要继续吗？
+              此操作将同时删除本地记录和 Fish Audio 上的私有声音，无法恢复。确定要继续吗？
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

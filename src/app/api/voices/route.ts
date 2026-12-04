@@ -14,6 +14,7 @@ import {
   hasDuplicateVoiceName,
   normalizeVoiceName,
   validateVoiceName,
+  voiceNameKey,
 } from "@/lib/voice-name";
 import type { Voice, VoicesResponse } from "@/lib/types";
 
@@ -32,6 +33,8 @@ const AUDIO_TYPES = {
 } as const;
 
 // Module-level single-flight: 同一声音的刷新在进程内只允许一个在途请求。
+let nextRefreshId: string | undefined;
+const creatingNames = new Set<string>();
 const refreshing = new Set<string>();
 
 function requestTooLarge(): AppError {
@@ -51,6 +54,7 @@ function declaredLengthTooLarge(request: Request): boolean {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  let reservedName: string | undefined;
   try {
     assertLocalWrite(request);
     if (declaredLengthTooLarge(request)) {
@@ -78,6 +82,10 @@ export async function POST(request: Request): Promise<Response> {
     if (nameError) {
       throw new AppError(422, nameError);
     }
+    const key = voiceNameKey(name);
+    if (creatingNames.has(key)) throw new AppError(409, DUPLICATE_NAME_MESSAGE);
+    creatingNames.add(key);
+    reservedName = key;
     if (hasDuplicateVoiceName(name, await getVoiceStore().list())) {
       throw new AppError(409, DUPLICATE_NAME_MESSAGE);
     }
@@ -110,8 +118,8 @@ export async function POST(request: Request): Promise<Response> {
       throw new AppError(422, "无法读取音频时长，请上传有效的 MP3 或 WAV 文件。");
     }
     if (
-      Math.round(duration) < MIN_AUDIO_DURATION_SECONDS ||
-      Math.round(duration) > MAX_AUDIO_DURATION_SECONDS
+      duration < MIN_AUDIO_DURATION_SECONDS ||
+      duration > MAX_AUDIO_DURATION_SECONDS
     ) {
       throw new AppError(
         422,
@@ -140,6 +148,8 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json(savedVoice, { status: 201 });
   } catch (error) {
     return errorResponse(error);
+  } finally {
+    if (reservedName !== undefined) creatingNames.delete(reservedName);
   }
 }
 
@@ -153,7 +163,9 @@ export async function GET(request: Request): Promise<Response> {
     const deadline = Date.now() + REFRESH_BUDGET_MS;
     let budgetExhausted = false;
 
-    for (const voice of voices) {
+    const start = Math.max(0, voices.findIndex((voice) => voice.id === nextRefreshId));
+    for (let offset = 0; offset < voices.length; offset++) {
+      const voice = voices[(start + offset) % voices.length];
       if (voice.state !== "created" && voice.state !== "training") {
         continue;
       }
@@ -162,6 +174,7 @@ export async function GET(request: Request): Promise<Response> {
       }
       const remaining = deadline - Date.now();
       if (remaining < REFRESH_MIN_SLICE_MS) {
+        nextRefreshId = voice.id;
         budgetExhausted = true;
         break;
       }

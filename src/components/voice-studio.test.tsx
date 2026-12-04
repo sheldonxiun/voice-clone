@@ -107,16 +107,16 @@ describe("VoiceStudio", () => {
     render(<VoiceStudio />);
     const user = userEvent.setup();
 
-    expect(screen.getByRole("heading", { level: 1, name: "AI 语音工作室" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: /创造属于你的\s*专属声音/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "声音克隆" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "文本转语音" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "创建新模型" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "我的模型" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "创建模型" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "克隆新声音" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "我的声音模型" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "开始克隆" })).toBeTruthy();
     expect(await screen.findByText("测试声音")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "文本转语音" }));
-    expect(await screen.findByText("测试声音（可用）")).toBeTruthy();
+    expect((await screen.findByRole("combobox", { name: "选择声音" })).textContent).toContain("测试声音 (已就绪)");
     expect(screen.getByRole("button", { name: "生成语音" })).toBeTruthy();
     expect(calls).toContainEqual({ url: "/api/voices", method: "GET" });
   });
@@ -166,12 +166,12 @@ test("克隆成功后刷新列表并清空表单", async () => {
 
   render(<VoiceStudio />);
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("模型名称"), "新声音");
+  await user.type(screen.getByLabelText("声音名称"), "新声音");
   await user.upload(
-    screen.getByLabelText("参考音频"),
+    screen.getByLabelText("音频文件"),
     new File(["audio"], "sample.mp3", { type: "audio/mpeg" }),
   );
-  await user.click(screen.getByRole("button", { name: "创建模型" }));
+  await user.click(screen.getByRole("button", { name: "开始克隆" }));
 
   await waitFor(() => {
     expect(calls).toContainEqual({ url: "/api/voices", method: "POST" });
@@ -179,8 +179,8 @@ test("克隆成功后刷新列表并清空表单", async () => {
   expect(await screen.findByText("创建成功")).toBeTruthy();
   expect(screen.getByText("模型训练完成！")).toBeTruthy();
   expect(screen.getByText("新声音")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "创建新模型" })).toBeNull();
-  expect((screen.getByLabelText("模型名称") as HTMLInputElement).value).toBe("");
+  expect(screen.queryByRole("button", { name: "创建第一个模型" })).toBeNull();
+  expect((screen.getByLabelText("声音名称") as HTMLInputElement).value).toBe("");
 });
 
 test("提交创建后在我的模型中显示创建进度", async () => {
@@ -205,16 +205,16 @@ test("提交创建后在我的模型中显示创建进度", async () => {
 
   render(<VoiceStudio />);
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("模型名称"), "进度模型");
+  await user.type(screen.getByLabelText("声音名称"), "进度模型");
   await user.upload(
-    screen.getByLabelText("参考音频"),
+    screen.getByLabelText("音频文件"),
     new File(["audio"], "sample.mp3", { type: "audio/mpeg" }),
   );
-  await user.click(screen.getByRole("button", { name: "创建模型" }));
+  await user.click(screen.getByRole("button", { name: "开始克隆" }));
 
   expect(await screen.findByText("正在创建模型…")).toBeTruthy();
   expect(screen.getByText("模型创建进度")).toBeTruthy();
-  expect((screen.getByLabelText("模型名称") as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText("声音名称") as HTMLInputElement).disabled).toBe(true);
 
   await act(async () => {
     resolvePost?.(mockResponse({ status: 201, body: created }));
@@ -244,12 +244,12 @@ test("创建失败后可在进度中重试", async () => {
 
   render(<VoiceStudio />);
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("模型名称"), "重试模型");
+  await user.type(screen.getByLabelText("声音名称"), "重试模型");
   await user.upload(
-    screen.getByLabelText("参考音频"),
+    screen.getByLabelText("音频文件"),
     new File(["audio"], "sample.mp3", { type: "audio/mpeg" }),
   );
-  await user.click(screen.getByRole("button", { name: "创建模型" }));
+  await user.click(screen.getByRole("button", { name: "开始克隆" }));
 
   expect(await screen.findByText("创建失败")).toBeTruthy();
   expect(screen.getByText("上游暂时不可用")).toBeTruthy();
@@ -264,10 +264,10 @@ test("输入数据库中已存在的模型名称时提醒修改", async () => {
   const user = userEvent.setup();
 
   await screen.findByText("测试声音");
-  await user.type(screen.getByLabelText("模型名称"), "测试声音");
+  await user.type(screen.getByLabelText("声音名称"), "测试声音");
 
   expect(await screen.findByText("已存在同名模型，请修改模型名称。")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "创建模型" }));
+  await user.click(screen.getByRole("button", { name: "开始克隆" }));
   await waitFor(() => {
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
   });
@@ -293,8 +293,8 @@ test("生成语音后创建 Blob URL 并设置下载链接", async () => {
   render(<VoiceStudio />);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "文本转语音" }));
-  await screen.findByText("测试声音（可用）");
-  await user.type(screen.getByLabelText("朗读文本"), "你好");
+  await screen.findByRole("combobox", { name: "选择声音" });
+  await user.type(screen.getByLabelText("输入文本"), "你好");
   await user.click(screen.getByRole("button", { name: "生成语音" }));
 
   await waitFor(() => {
