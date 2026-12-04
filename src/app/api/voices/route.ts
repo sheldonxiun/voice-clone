@@ -1,9 +1,21 @@
+import {
+  audioFormatFromFilename,
+  MAX_AUDIO_DURATION_SECONDS,
+  MIN_AUDIO_DURATION_SECONDS,
+  readAudioDuration,
+} from "@/lib/audio-duration";
 import { readLimitedBody } from "@/lib/body-limit";
 import { getVoiceStore } from "@/lib/db";
 import { AppError, errorResponse } from "@/lib/errors";
 import { getFishClient } from "@/lib/fish";
 import { assertLocalHost, assertLocalWrite } from "@/lib/request-guard";
-import type { VoicesResponse } from "@/lib/types";
+import {
+  DUPLICATE_NAME_MESSAGE,
+  hasDuplicateVoiceName,
+  normalizeVoiceName,
+  validateVoiceName,
+} from "@/lib/voice-name";
+import type { Voice, VoicesResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,12 +26,10 @@ const REFRESH_TIMEOUT_MS = 5000;
 const REFRESH_BUDGET_MS = 8000;
 const REFRESH_MIN_SLICE_MS = 250;
 
-const AUDIO_TYPES: Record<string, string> = {
-  ".wav": "audio/wav",
-  ".mp3": "audio/mpeg",
-  ".m4a": "audio/mp4",
-  ".opus": "audio/ogg",
-};
+const AUDIO_TYPES = {
+  wav: "audio/wav",
+  mp3: "audio/mpeg",
+} as const;
 
 // Module-level single-flight: 同一声音的刷新在进程内只允许一个在途请求。
 const refreshing = new Set<string>();
@@ -63,23 +73,26 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const rawName = form.get("name");
-    const name = typeof rawName === "string" ? rawName.trim() : "";
-    if (!name || name.length > 100) {
-      throw new AppError(422, "请输入 1–100 字符的声音名称。");
+    const name = normalizeVoiceName(typeof rawName === "string" ? rawName : "");
+    const nameError = validateVoiceName(name);
+    if (nameError) {
+      throw new AppError(422, nameError);
+    }
+    if (hasDuplicateVoiceName(name, await getVoiceStore().list())) {
+      throw new AppError(409, DUPLICATE_NAME_MESSAGE);
     }
 
-    const audio = form.get("audio");
-    if (!(audio instanceof File)) {
-      throw new AppError(422, "请选择 WAV、MP3、M4A 或 Opus 音频文件。");
+    const audioFiles = form.getAll("audio");
+    if (audioFiles.length !== 1 || !(audioFiles[0] instanceof File)) {
+      throw new AppError(422, "每次只能上传一个 MP3 或 WAV 音频文件。");
     }
+    const audio = audioFiles[0];
 
-    const filename = audio.name;
-    const dot = filename.lastIndexOf(".");
-    const extension = dot >= 0 ? filename.slice(dot).toLowerCase() : "";
-    const contentType = AUDIO_TYPES[extension];
-    if (!contentType) {
-      throw new AppError(422, "请选择 WAV、MP3、M4A 或 Opus 音频文件。");
+    const format = audioFormatFromFilename(audio.name);
+    if (!format) {
+      throw new AppError(422, "仅支持 MP3 和 WAV 格式，请重新选择音频。");
     }
+    const contentType = AUDIO_TYPES[format];
     if (audio.size === 0) {
       throw new AppError(422, "音频文件不能为空。");
     }
@@ -87,16 +100,36 @@ export async function POST(request: Request): Promise<Response> {
       throw new AppError(413, "音频文件不能超过 50 MiB。");
     }
 
+    let duration: number | null;
+    try {
+      duration = readAudioDuration(new Uint8Array(await audio.arrayBuffer()), format);
+    } catch {
+      duration = null;
+    }
+    if (duration === null) {
+      throw new AppError(422, "无法读取音频时长，请上传有效的 MP3 或 WAV 文件。");
+    }
+    if (
+      Math.round(duration) < MIN_AUDIO_DURATION_SECONDS ||
+      Math.round(duration) > MAX_AUDIO_DURATION_SECONDS
+    ) {
+      throw new AppError(
+        422,
+        `参考音频时长需在 30–90 秒之间（当前约 ${Math.round(duration)} 秒）。`,
+      );
+    }
+
     // 上游已成功后绝不再重试；失败时由 fish 客户端给出“结果不确定”的提示。
     const voice = await getFishClient().createVoice({
       name,
       file: audio,
-      filename: `reference${extension}`,
+      filename: `reference.${format}`,
       contentType,
     });
+    const savedVoice: Voice = { ...voice, createdAt: new Date().toISOString() };
 
     try {
-      await getVoiceStore().insert(voice);
+      await getVoiceStore().insert(savedVoice);
     } catch {
       throw new AppError(
         500,
@@ -104,7 +137,7 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    return Response.json(voice, { status: 201 });
+    return Response.json(savedVoice, { status: 201 });
   } catch (error) {
     return errorResponse(error);
   }

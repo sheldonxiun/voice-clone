@@ -36,10 +36,12 @@ function asText(value: unknown, fallback: string): string {
 }
 
 function rowToVoice(row: Record<string, unknown>): Voice {
+  const createdAt = asText(row.created_at, "");
   return {
     id: asText(row.id, ""),
     name: asText(row.name, ""),
     state: normalizeState(row.state),
+    ...(createdAt ? { createdAt } : {}),
   };
 }
 
@@ -78,7 +80,7 @@ export class VoiceStore {
   list(): Voice[] {
     try {
       const rows = this.db
-        .prepare("SELECT id, name, state FROM voices ORDER BY rowid")
+        .prepare("SELECT id, name, state, created_at FROM voices ORDER BY rowid")
         .all();
       return rows.map(rowToVoice);
     } catch {
@@ -89,7 +91,7 @@ export class VoiceStore {
   get(id: string): Voice | null {
     try {
       const row = this.db
-        .prepare("SELECT id, name, state FROM voices WHERE id = ?")
+        .prepare("SELECT id, name, state, created_at FROM voices WHERE id = ?")
         .get(id);
       return row === undefined ? null : rowToVoice(row);
     } catch {
@@ -112,7 +114,7 @@ export class VoiceStore {
           voice.id,
           voice.name,
           normalizeState(voice.state),
-          new Date().toISOString(),
+          voice.createdAt ?? new Date().toISOString(),
         );
     } catch {
       throw new AppError(500, WRITE_ERROR);

@@ -103,16 +103,21 @@ describe("VoiceStudio", () => {
     vi.restoreAllMocks();
   });
 
-  it("渲染标题、两张卡片并加载声音列表", async () => {
+  it("渲染工作台标签并加载声音列表", async () => {
     render(<VoiceStudio />);
+    const user = userEvent.setup();
 
-    expect(screen.getByRole("heading", { level: 1, name: "声音克隆与文本转语音" })).toBeTruthy();
-    expect(screen.getByText("声音克隆")).toBeTruthy();
-    expect(screen.getByText("文本转语音")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "克隆声音" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "生成语音" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "AI 语音工作室" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "声音克隆" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "文本转语音" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "创建新模型" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "我的模型" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "创建模型" })).toBeTruthy();
+    expect(await screen.findByText("测试声音")).toBeTruthy();
 
+    await user.click(screen.getByRole("button", { name: "文本转语音" }));
     expect(await screen.findByText("测试声音（可用）")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "生成语音" })).toBeTruthy();
     expect(calls).toContainEqual({ url: "/api/voices", method: "GET" });
   });
 
@@ -120,13 +125,12 @@ describe("VoiceStudio", () => {
     const user = userEvent.setup();
     render(<VoiceStudio />);
 
-    await screen.findByText("测试声音（可用）");
-    const deleteButton = screen.getByRole("button", { name: "删除本地记录" });
-    await waitFor(() => expect((deleteButton as HTMLButtonElement).disabled).toBe(false));
+    await screen.findByText("测试声音");
+    const deleteButton = screen.getByRole("button", { name: "删除模型 测试声音" });
 
     await user.click(deleteButton);
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog.textContent).toContain("Fish Audio 上的私有声音仍然保留");
+    expect(dialog.textContent).toContain("同时删除本地记录和 Fish Audio 上的私有声音");
 
     await user.click(screen.getByRole("button", { name: "确认删除" }));
 
@@ -137,22 +141,24 @@ describe("VoiceStudio", () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByText("测试声音（可用）")).toBeNull();
+      expect(screen.queryByText("测试声音")).toBeNull();
     });
-    expect(screen.getByText("本地记录已删除；Fish Audio 上的私有声音未删除。")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "删除本地记录" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("模型已删除（本地与 Fish Audio）。")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "删除模型 测试声音" })).toBeNull();
   });
 
 test("克隆成功后刷新列表并清空表单", async () => {
   const created = { id: "voice-new", name: "新声音", state: "trained" };
+  let stored: typeof created[] = [];
   fetchHandler = async (url, init) => {
     const method = (init?.method ?? "GET").toUpperCase();
     if (url === "/api/voices" && method === "GET") {
       return mockResponse({
-        body: { voices: [created], warning: null },
+        body: { voices: stored, warning: null },
       });
     }
     if (url === "/api/voices" && method === "POST") {
+      stored = [created];
       return mockResponse({ status: 201, body: created });
     }
     return mockResponse({ status: 500, body: { detail: "未预期的请求" } });
@@ -160,20 +166,111 @@ test("克隆成功后刷新列表并清空表单", async () => {
 
   render(<VoiceStudio />);
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("声音名称"), "新声音");
+  await user.type(screen.getByLabelText("模型名称"), "新声音");
   await user.upload(
     screen.getByLabelText("参考音频"),
     new File(["audio"], "sample.mp3", { type: "audio/mpeg" }),
   );
-  await user.click(screen.getByRole("button", { name: "克隆声音" }));
+  await user.click(screen.getByRole("button", { name: "创建模型" }));
 
   await waitFor(() => {
     expect(calls).toContainEqual({ url: "/api/voices", method: "POST" });
   });
-  await waitFor(() => {
-    expect(screen.getByText("新声音（可用）")).toBeTruthy();
+  expect(await screen.findByText("创建成功")).toBeTruthy();
+  expect(screen.getByText("模型训练完成！")).toBeTruthy();
+  expect(screen.getByText("新声音")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "创建新模型" })).toBeNull();
+  expect((screen.getByLabelText("模型名称") as HTMLInputElement).value).toBe("");
+});
+
+test("提交创建后在我的模型中显示创建进度", async () => {
+  const created = { id: "voice-progress", name: "进度模型", state: "trained" };
+  let stored: typeof created[] = [];
+  let resolvePost: ((response: Response) => void) | null = null;
+  fetchHandler = async (url, init) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (url === "/api/voices" && method === "GET") {
+      return mockResponse({ body: { voices: stored, warning: null } });
+    }
+    if (url === "/api/voices" && method === "POST") {
+      return new Promise<Response>((resolve) => {
+        resolvePost = (response) => {
+          stored = [created];
+          resolve(response);
+        };
+      });
+    }
+    return mockResponse({ status: 500, body: { detail: "未预期的请求" } });
+  };
+
+  render(<VoiceStudio />);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("模型名称"), "进度模型");
+  await user.upload(
+    screen.getByLabelText("参考音频"),
+    new File(["audio"], "sample.mp3", { type: "audio/mpeg" }),
+  );
+  await user.click(screen.getByRole("button", { name: "创建模型" }));
+
+  expect(await screen.findByText("正在创建模型…")).toBeTruthy();
+  expect(screen.getByText("模型创建进度")).toBeTruthy();
+  expect((screen.getByLabelText("模型名称") as HTMLInputElement).disabled).toBe(true);
+
+  await act(async () => {
+    resolvePost?.(mockResponse({ status: 201, body: created }));
   });
-  expect((screen.getByLabelText("声音名称") as HTMLInputElement).value).toBe("");
+  expect(await screen.findByText("创建成功")).toBeTruthy();
+});
+
+test("创建失败后可在进度中重试", async () => {
+  const created = { id: "voice-retry", name: "重试模型", state: "trained" };
+  let posts = 0;
+  let stored: typeof created[] = [];
+  fetchHandler = async (url, init) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (url === "/api/voices" && method === "GET") {
+      return mockResponse({ body: { voices: stored, warning: null } });
+    }
+    if (url === "/api/voices" && method === "POST") {
+      posts += 1;
+      if (posts === 1) {
+        return mockResponse({ status: 502, body: { detail: "上游暂时不可用" } });
+      }
+      stored = [created];
+      return mockResponse({ status: 201, body: created });
+    }
+    return mockResponse({ status: 500, body: { detail: "未预期的请求" } });
+  };
+
+  render(<VoiceStudio />);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("模型名称"), "重试模型");
+  await user.upload(
+    screen.getByLabelText("参考音频"),
+    new File(["audio"], "sample.mp3", { type: "audio/mpeg" }),
+  );
+  await user.click(screen.getByRole("button", { name: "创建模型" }));
+
+  expect(await screen.findByText("创建失败")).toBeTruthy();
+  expect(screen.getByText("上游暂时不可用")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "重试创建" }));
+
+  expect(await screen.findByText("创建成功")).toBeTruthy();
+  expect(posts).toBe(2);
+});
+
+test("输入数据库中已存在的模型名称时提醒修改", async () => {
+  render(<VoiceStudio />);
+  const user = userEvent.setup();
+
+  await screen.findByText("测试声音");
+  await user.type(screen.getByLabelText("模型名称"), "测试声音");
+
+  expect(await screen.findByText("已存在同名模型，请修改模型名称。")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "创建模型" }));
+  await waitFor(() => {
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  });
 });
 
 test("生成语音后创建 Blob URL 并设置下载链接", async () => {
@@ -195,6 +292,7 @@ test("生成语音后创建 Blob URL 并设置下载链接", async () => {
 
   render(<VoiceStudio />);
   const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "文本转语音" }));
   await screen.findByText("测试声音（可用）");
   await user.type(screen.getByLabelText("朗读文本"), "你好");
   await user.click(screen.getByRole("button", { name: "生成语音" }));

@@ -33,6 +33,10 @@ function voice(
   return { id, name, state };
 }
 
+function withoutCreatedAt(value: Voice): Voice {
+  return { id: value.id, name: value.name, state: value.state };
+}
+
 afterEach(() => {
   while (stores.length > 0) {
     stores.pop()?.close();
@@ -56,11 +60,11 @@ describe("VoiceStore CRUD", () => {
     store.insert(voice("v1", "甲"));
     store.insert(voice("v2", "乙", "training"));
 
-    expect(store.list()).toEqual([
+    expect(store.list().map(withoutCreatedAt)).toEqual([
       voice("v1", "甲"),
       voice("v2", "乙", "training"),
     ]);
-    expect(store.get("v1")).toEqual(voice("v1", "甲"));
+    expect(store.get("v1")).toMatchObject(voice("v1", "甲"));
     expect(store.get("missing")).toBeNull();
   });
 
@@ -70,7 +74,7 @@ describe("VoiceStore CRUD", () => {
     store.insert(voice("v2", "乙"));
     store.insert(voice("v1", "新", "trained"));
 
-    expect(store.list()).toEqual([
+    expect(store.list().map(withoutCreatedAt)).toEqual([
       voice("v1", "新", "trained"),
       voice("v2", "乙"),
     ]);
@@ -81,7 +85,7 @@ describe("VoiceStore CRUD", () => {
     store.insert(voice("v1", "旧"));
 
     expect(store.update(voice("v1", "新", "trained"))).toBe(true);
-    expect(store.get("v1")).toEqual(voice("v1", "新", "trained"));
+    expect(store.get("v1")).toMatchObject(voice("v1", "新", "trained"));
 
     expect(store.update(voice("ghost", "幽灵"))).toBe(false);
     expect(store.list()).toHaveLength(1);
@@ -110,7 +114,7 @@ describe("VoiceStore 持久化与归一化", () => {
     first.close();
 
     const second = makeStore(dbPath);
-    expect(second.list()).toEqual([
+    expect(second.list().map(withoutCreatedAt)).toEqual([
       voice("v1", "持久", "trained"),
       voice("v2", "乙"),
     ]);
@@ -152,7 +156,7 @@ describe("VoiceStore 单例与错误处理", () => {
     resetVoiceStoreForTests();
     const second = getVoiceStore();
     expect(second).not.toBe(first);
-    expect(second.get("v1")).toEqual(voice("v1", "单例", "trained"));
+    expect(second.get("v1")).toMatchObject(voice("v1", "单例", "trained"));
   });
 
   it("打开失败抛出 AppError 500，消息不泄露底层路径", () => {

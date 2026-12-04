@@ -6,6 +6,8 @@ export interface Voice {
   id: string;
   name: string;
   state: VoiceState;
+  /** ISO 时间字符串；旧数据或测试夹具可能缺失。 */
+  createdAt?: string;
 }
 
 export interface VoicesResponse {

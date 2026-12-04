@@ -1,5 +1,6 @@
 import { getVoiceStore } from "@/lib/db";
 import { AppError, errorResponse } from "@/lib/errors";
+import { getFishClient } from "@/lib/fish";
 import { assertLocalWrite } from "@/lib/request-guard";
 
 export const runtime = "nodejs";
@@ -12,8 +13,14 @@ export async function DELETE(
   try {
     assertLocalWrite(request);
     const { id } = await context.params;
-    // 只删除本地记录，不调用 Fish Audio 删除上游声音。
-    const deleted = await getVoiceStore().delete(id);
+    const store = getVoiceStore();
+    const voice = await store.get(id);
+    if (!voice) {
+      throw new AppError(404, "找不到这个声音。");
+    }
+    // 先删除上游，避免本地记录消失后留下无法再管理的私有声音。
+    await getFishClient().deleteVoice(voice.id);
+    const deleted = await store.delete(id);
     if (!deleted) {
       throw new AppError(404, "找不到这个声音。");
     }

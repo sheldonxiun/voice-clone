@@ -23,20 +23,27 @@ vi.mock("@/lib/request-guard", () => ({
 }));
 
 import { GET, POST } from "./route";
+import { makeMp3, makeWav } from "@/test/audio-fixtures";
 import type { Voice } from "@/lib/types";
 
 const voice: Voice = { id: "voice-1", name: "旁白", state: "created" };
 const url = "http://127.0.0.1:3000/api/voices";
 
-function cloneRequest(name: string, file: File): Request {
+function cloneRequest(name: string, files: File[]): Request {
   const form = new FormData();
   form.set("name", name);
-  form.set("audio", file);
+  for (const file of files) form.append("audio", file);
   return new Request(url, { method: "POST", body: form });
+}
+
+function audioFile(bytes: Uint8Array, name: string, type: string): File {
+  const copy = bytes.slice();
+  return new File([copy.buffer as ArrayBuffer], name, { type });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  storeMock.list.mockResolvedValue([]);
   storeMock.insert.mockResolvedValue(undefined);
   storeMock.update.mockResolvedValue(true);
   assertLocalWriteMock.mockReturnValue(undefined);
@@ -47,14 +54,14 @@ describe("POST /api/voices", () => {
   it("创建成功后返回 201 与声音记录", async () => {
     fishMock.createVoice.mockResolvedValue(voice);
     storeMock.insert.mockResolvedValue(undefined);
-    const file = new File([new Uint8Array([1, 2, 3])], "sample.WAV", {
-      type: "audio/wav",
-    });
+    const file = audioFile(makeWav(60), "sample.WAV", "audio/wav");
 
-    const response = await POST(cloneRequest("  旁白  ", file));
+    const response = await POST(cloneRequest("  旁白  ", [file]));
 
     expect(response.status).toBe(201);
-    expect(await response.json()).toEqual(voice);
+    const body = await response.json();
+    expect(body).toMatchObject(voice);
+    expect(typeof body.createdAt).toBe("string");
     expect(assertLocalWriteMock).toHaveBeenCalledTimes(1);
     expect(fishMock.createVoice).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -64,7 +71,9 @@ describe("POST /api/voices", () => {
         file: expect.any(File),
       }),
     );
-    expect(storeMock.insert).toHaveBeenCalledWith(voice);
+    expect(storeMock.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ ...voice, createdAt: expect.any(String) }),
+    );
   });
 
   it("扩展名不支持时返回 422 且不调用上游", async () => {
@@ -72,10 +81,82 @@ describe("POST /api/voices", () => {
       type: "text/plain",
     });
 
-    const response = await POST(cloneRequest("旁白", file));
+    const response = await POST(cloneRequest("旁白", [file]));
 
     expect(response.status).toBe(422);
     expect((await response.json()).detail).toContain("WAV");
+    expect(fishMock.createVoice).not.toHaveBeenCalled();
+  });
+
+  it("M4A 或 Opus 扩展名返回 422", async () => {
+    for (const name of ["sample.m4a", "sample.opus"]) {
+      const file = new File([new Uint8Array([1])], name, { type: "audio/mp4" });
+      const response = await POST(cloneRequest("旁白", [file]));
+      expect(response.status).toBe(422);
+      expect((await response.json()).detail).toContain("MP3");
+    }
+    expect(fishMock.createVoice).not.toHaveBeenCalled();
+  });
+
+  it("一次上传多个音频文件时返回 422", async () => {
+    const first = audioFile(makeWav(60), "a.wav", "audio/wav");
+    const second = audioFile(makeWav(60), "b.wav", "audio/wav");
+
+    const response = await POST(cloneRequest("旁白", [first, second]));
+
+    expect(response.status).toBe(422);
+    expect((await response.json()).detail).toContain("一个");
+    expect(fishMock.createVoice).not.toHaveBeenCalled();
+  });
+
+  it("音频短于 30 秒时返回 422", async () => {
+    const file = audioFile(makeWav(29), "short.wav", "audio/wav");
+
+    const response = await POST(cloneRequest("旁白", [file]));
+
+    expect(response.status).toBe(422);
+    expect((await response.json()).detail).toContain("30–90");
+    expect(fishMock.createVoice).not.toHaveBeenCalled();
+  });
+
+  it("音频长于 90 秒时返回 422", async () => {
+    const file = audioFile(makeMp3(91), "long.mp3", "audio/mpeg");
+
+    const response = await POST(cloneRequest("旁白", [file]));
+
+    expect(response.status).toBe(422);
+    expect((await response.json()).detail).toContain("30–90");
+    expect(fishMock.createVoice).not.toHaveBeenCalled();
+  });
+
+  it("扩展名与实际格式不符时返回 422", async () => {
+    const file = audioFile(makeWav(60), "fake.mp3", "audio/mpeg");
+
+    const response = await POST(cloneRequest("旁白", [file]));
+
+    expect(response.status).toBe(422);
+    expect((await response.json()).detail).toContain("无法读取音频时长");
+    expect(fishMock.createVoice).not.toHaveBeenCalled();
+  });
+
+  it("数据库中已有同名模型时返回 409", async () => {
+    storeMock.list.mockResolvedValue([{ id: "voice-2", name: "旁白", state: "trained" }]);
+    const file = audioFile(makeWav(60), "sample.wav", "audio/wav");
+
+    const response = await POST(cloneRequest("  旁白  ", [file]));
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).detail).toContain("同名");
+    expect(fishMock.createVoice).not.toHaveBeenCalled();
+  });
+
+  it("大小写和全角差异也视为同名", async () => {
+    storeMock.list.mockResolvedValue([{ id: "voice-2", name: "Voice 模型", state: "trained" }]);
+    const file = audioFile(makeWav(60), "sample.wav", "audio/wav");
+
+    const response = await POST(cloneRequest("  ｖｏｉｃｅ   模型 ", [file]));
+
+    expect(response.status).toBe(409);
     expect(fishMock.createVoice).not.toHaveBeenCalled();
   });
 
@@ -94,11 +175,9 @@ describe("POST /api/voices", () => {
   it("本地保存失败时返回 500 并提示声音 ID", async () => {
     fishMock.createVoice.mockResolvedValue(voice);
     storeMock.insert.mockRejectedValue(new Error("disk full"));
-    const file = new File([new Uint8Array([1])], "sample.mp3", {
-      type: "audio/mpeg",
-    });
+    const file = audioFile(makeWav(60), "sample.wav", "audio/wav");
 
-    const response = await POST(cloneRequest("旁白", file));
+    const response = await POST(cloneRequest("旁白", [file]));
 
     expect(response.status).toBe(500);
     const detail = (await response.json()).detail as string;

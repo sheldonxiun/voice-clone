@@ -1,11 +1,12 @@
-import { ProxyAgent, fetch as undiciFetch } from "undici";
+import { FormData, ProxyAgent, fetch as undiciFetch } from "undici";
 import type { Dispatcher, RequestInit as UndiciRequestInit } from "undici";
 
 import { getFishSettings, type FishSettings } from "@/lib/config";
 import { AppError } from "@/lib/errors";
 import { normalizeState, type Voice } from "@/lib/types";
 
-export interface FishFetchInit extends RequestInit {
+export interface FishFetchInit extends Omit<RequestInit, "body"> {
+  body?: BodyInit | FormData | null;
   dispatcher?: Dispatcher;
 }
 
@@ -150,6 +151,19 @@ export class FishClient {
       throw new AppError(502, MISMATCHED_VOICE_MESSAGE);
     }
     return result;
+  }
+
+  async deleteVoice(voiceId: string): Promise<void> {
+    try {
+      const response = await this.request(`/model/${encodeURIComponent(voiceId)}`, {
+        method: "DELETE",
+      });
+      await response.body?.cancel().catch(() => undefined);
+    } catch (error) {
+      // 上游已经不存在时，仍允许清理本地记录。
+      if (error instanceof AppError && error.status === 404) return;
+      throw error;
+    }
   }
 
   async synthesize(voiceId: string, text: string): Promise<Uint8Array> {

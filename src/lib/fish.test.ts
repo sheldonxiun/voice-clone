@@ -1,5 +1,8 @@
 /// <reference types="vitest/globals" />
 
+import { createServer } from "node:http";
+import { FormData as UndiciFormData } from "undici";
+
 import type { FishSettings } from "@/lib/config";
 import { AppError } from "@/lib/errors";
 import {
@@ -93,8 +96,8 @@ describe("FishClient.createVoice", () => {
     expect(headers.get("authorization")).toBe("Bearer test-key");
     expect(headers.get("model")).toBe("s2.1-pro-free");
 
-    const form = capturedInit?.body as FormData;
-    expect(form).toBeInstanceOf(FormData);
+    const form = capturedInit?.body as UndiciFormData;
+    expect(form).toBeInstanceOf(UndiciFormData);
     expect(form.get("type")).toBe("tts");
     expect(form.get("title")).toBe("新声音");
     expect(form.get("visibility")).toBe("private");
@@ -106,6 +109,43 @@ describe("FishClient.createVoice", () => {
     expect(uploadedFile.name).toBe("source.wav");
     expect(uploadedFile.type).toBe("audio/wav");
     expect(uploadedFile.size).toBe(4);
+  });
+
+  it("sends multipart/form-data with the built-in fetcher", async () => {
+    let contentType = "";
+    let received = "";
+    const server = createServer((request, response) => {
+      contentType = request.headers["content-type"] ?? "";
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+      request.on("end", () => {
+        received = Buffer.concat(chunks).toString("utf8");
+        response.writeHead(201, { "content-type": "application/json" });
+        response.end(JSON.stringify({ _id: "voice-local", state: "training" }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+    try {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      const client = new FishClient(settings({ baseUrl: `http://127.0.0.1:${port}` }));
+
+      const result = await client.createVoice({
+        name: "新声音",
+        file: sampleFile(),
+        filename: "source.wav",
+        contentType: "audio/wav",
+      });
+
+      expect(result.id).toBe("voice-local");
+      expect(contentType).toContain("multipart/form-data");
+      expect(received).toContain('name="title"');
+      expect(received).toContain('filename="source.wav"');
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it("normalizes unknown upstream states to created", async () => {
@@ -217,6 +257,41 @@ describe("FishClient.createVoice", () => {
     expect(error.status).toBe(503);
     expect(error.message).toContain("FISH_API_KEY");
     expect(called).toBe(false);
+  });
+});
+
+describe("FishClient.deleteVoice", () => {
+  it("sends DELETE to the encoded upstream model", async () => {
+    let capturedUrl = "";
+    let capturedInit: FishFetchInit | undefined;
+    const client = new FishClient(settings(), async (url, init) => {
+      capturedUrl = url;
+      capturedInit = init;
+      return new Response(null, { status: 204 });
+    });
+
+    await client.deleteVoice("voice 1");
+
+    expect(capturedUrl).toBe("https://api.fish.audio/model/voice%201");
+    expect(capturedInit?.method).toBe("DELETE");
+  });
+
+  it("treats upstream 404 as already deleted", async () => {
+    const client = new FishClient(
+      settings(),
+      async () => new Response(null, { status: 404 }),
+    );
+
+    await expect(client.deleteVoice("missing")).resolves.toBeUndefined();
+  });
+
+  it("propagates other upstream failures", async () => {
+    const client = new FishClient(
+      settings(),
+      async () => new Response(null, { status: 500 }),
+    );
+
+    await expect(client.deleteVoice("voice-1")).rejects.toBeInstanceOf(AppError);
   });
 });
 
