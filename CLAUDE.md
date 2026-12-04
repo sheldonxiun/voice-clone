@@ -6,7 +6,7 @@ This file provides concise guidance to Claude Code (claude.ai/code) when working
 
 Next.js 16 App Router + React 19 + TypeScript strict + Tailwind CSS v4 + shadcn/ui + `node:sqlite`。
 
-## 命令
+## 命令 
 
 ```powershell
 npm install
