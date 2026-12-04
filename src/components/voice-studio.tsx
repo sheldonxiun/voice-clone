@@ -71,27 +71,11 @@ const STATE_LABELS: Record<VoiceState, string> = {
   failed: "失败",
 };
 
-const STATE_STYLES: Record<VoiceState, { bg: string; text: string; border: string }> = {
-  created: {
-    bg: "bg-gradient-to-r from-amber-500/20 to-orange-500/20",
-    text: "text-amber-200",
-    border: "border-amber-500/30"
-  },
-  training: {
-    bg: "bg-gradient-to-r from-blue-500/20 to-cyan-500/20",
-    text: "text-blue-200",
-    border: "border-blue-500/30"
-  },
-  trained: {
-    bg: "bg-gradient-to-r from-emerald-500/20 to-teal-500/20",
-    text: "text-emerald-200",
-    border: "border-emerald-500/30"
-  },
-  failed: {
-    bg: "bg-gradient-to-r from-red-500/20 to-pink-500/20",
-    text: "text-red-200",
-    border: "border-red-500/30"
-  },
+const STATE_STYLES: Record<VoiceState, string> = {
+  created: "bg-muted text-foreground border-border",
+  training: "bg-primary/10 text-foreground border-primary/30",
+  trained: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-800 dark:text-emerald-300 border-emerald-500/30",
+  failed: "bg-destructive/10 text-destructive border-destructive/30",
 };
 
 interface StatusMessage {
@@ -212,20 +196,11 @@ function StatusText({ message }: { message: StatusMessage | null }) {
       aria-live="polite"
       className={cn(
         "text-sm font-medium transition-all duration-300",
-        message.error ? "text-red-300" : "text-purple-200"
+        message.error ? "text-destructive" : "text-foreground"
       )}
     >
       {message.text}
     </p>
-  );
-}
-
-function StepHeader({ title, description }: { title: string; description: string }) {
-  return (
-    <div className="mb-6">
-      <h3 className="text-xl font-semibold text-white">{title}</h3>
-      <p className="mt-2 text-sm text-purple-200/70">{description}</p>
-    </div>
   );
 }
 
@@ -240,18 +215,16 @@ function ModelCard({
 }) {
   const createdAt = formatCreatedAt(voice.createdAt);
   return (
-    <div className="group relative bg-white/5 backdrop-blur-sm rounded-2xl border border-white/10 p-6 hover:bg-white/10 hover:border-white/20 transition-all duration-300">
+    <div className="flex min-w-0 flex-col rounded-lg border bg-background p-4">
       <div className="flex items-start justify-between mb-4">
         <div className="flex-1 min-w-0">
-          <h3 className="text-lg font-semibold text-white truncate mb-2">
+          <h3 className="wrap-anywhere text-base font-semibold text-card-foreground mb-2">
             {voice.name}
           </h3>
           <Badge
             className={cn(
               "border",
-              STATE_STYLES[voice.state].bg,
-              STATE_STYLES[voice.state].text,
-              STATE_STYLES[voice.state].border
+              STATE_STYLES[voice.state]
             )}
           >
             {STATE_LABELS[voice.state]}
@@ -260,17 +233,17 @@ function ModelCard({
       </div>
 
       {createdAt && (
-        <p className="text-xs text-purple-300/60 mb-4">
+        <p className="text-xs text-muted-foreground mb-4">
           创建于 {createdAt}
         </p>
       )}
 
-      <div className="flex gap-2">
+      <div className="mt-auto flex flex-wrap gap-2">
         {voice.state === "trained" && (
           <Button
             onClick={onUse}
             size="sm"
-            className="flex-1 bg-gradient-to-r from-purple-500/20 to-pink-500/20 border border-purple-500/30 text-purple-200 hover:from-purple-500/30 hover:to-pink-500/30"
+            className="flex-1 bg-secondary text-secondary-foreground hover:bg-accent"
           >
             使用此模型
           </Button>
@@ -280,7 +253,7 @@ function ModelCard({
           onClick={onDelete}
           size="sm"
           variant="ghost"
-          className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
+          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
         >
           <Trash2 className="w-4 h-4" />
         </Button>
@@ -812,87 +785,51 @@ export function VoiceStudio() {
   }
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 relative overflow-hidden">
-      {/* Animated background elements */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-1/4 -left-48 w-96 h-96 bg-purple-500/20 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-1/4 -right-48 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse delay-700" />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-pink-500/10 rounded-full blur-3xl animate-pulse delay-1000" />
-      </div>
-
-      <div className="relative z-10 container mx-auto px-4 py-12 max-w-7xl">
-        {/* Hero Section */}
-        <div className="text-center mb-16 space-y-6">
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-purple-500/10 backdrop-blur-sm border border-purple-500/20 mb-4">
-            <Sparkles className="w-4 h-4 text-purple-300" />
-            <span className="text-sm text-purple-200 font-medium">AI 声音克隆工作室</span>
-          </div>
-
-          <h1 className="text-5xl md:text-6xl font-bold bg-gradient-to-r from-purple-200 via-pink-200 to-blue-200 bg-clip-text text-transparent leading-tight">
-            创造属于你的
-            <br />
-            专属声音
-          </h1>
-
-          <p className="text-xl text-purple-200/80 max-w-2xl mx-auto">
-            使用先进的 AI 技术，只需一段音频即可克隆任何声音
-          </p>
+    <main className="min-h-screen">
+      <header className="border-b">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-4 sm:px-6 lg:px-8">
+          <AudioLines aria-hidden="true" className="size-6 text-primary" />
+          <span className="font-semibold text-card-foreground">AI 声音克隆工作室</span>
         </div>
+      </header>
+      <div className="mx-auto max-w-6xl px-4 pb-12 sm:px-6 lg:px-8">
+        <h1 className="pt-6 text-2xl font-semibold tracking-tight text-card-foreground sm:text-3xl">
+          创造属于你的专属声音
+        </h1>
+        <nav aria-label="工作区" className="my-5 flex flex-wrap gap-1 border-b pb-3">
+          <button onClick={() => setWorkspace("clone")} aria-pressed={workspace === "clone"} className="workspace-tab">
+            <Upload className="size-4" />
+            声音克隆
+          </button>
+          <button onClick={() => setWorkspace("tts")} aria-pressed={workspace === "tts"} className="workspace-tab">
+            <AudioLines className="size-4" />
+            文本转语音
+          </button>
+        </nav>
 
-        {/* View Toggle */}
-        <div className="flex justify-center mb-12">
-          <div className="inline-flex p-1 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10">
-            <button
-              onClick={() => setWorkspace("clone")}
-              className={cn(
-                "px-8 py-3 rounded-xl font-medium transition-all duration-300",
-                workspace === "clone"
-                  ? "bg-gradient-to-r from-purple-500 to-pink-500 text-white shadow-lg shadow-purple-500/50"
-                  : "text-purple-200 hover:text-white"
-              )}
-            >
-              <Upload className="w-4 h-4 inline-block mr-2" />
-              声音克隆
-            </button>
-            <button
-              onClick={() => setWorkspace("tts")}
-              className={cn(
-                "px-8 py-3 rounded-xl font-medium transition-all duration-300",
-                workspace === "tts"
-                  ? "bg-gradient-to-r from-purple-500 to-pink-500 text-white shadow-lg shadow-purple-500/50"
-                  : "text-purple-200 hover:text-white"
-              )}
-            >
-              <AudioLines className="w-4 h-4 inline-block mr-2" />
-              文本转语音
-            </button>
-          </div>
-        </div>
-
-        {/* Main Content */}
         {workspace === "clone" ? (
-          <div className="space-y-8">
+          <div className="space-y-5">
             {voiceStatus && (
-              <div className="bg-white/5 backdrop-blur-xl rounded-2xl border border-white/10 p-4">
+              <div className="rounded-lg border bg-muted/50 p-4">
                 <StatusText message={voiceStatus} />
               </div>
             )}
 
             {/* Clone Form */}
-            <div ref={formRef} className="bg-white/5 backdrop-blur-xl rounded-3xl border border-white/10 p-8 shadow-2xl scroll-mt-4">
+            <div ref={formRef} className="studio-panel scroll-mt-4">
               <div className="flex items-center gap-3 mb-6">
-                <div className="p-3 rounded-xl bg-gradient-to-br from-purple-500/20 to-pink-500/20 border border-purple-500/30">
-                  <Upload className="w-6 h-6 text-purple-300" />
+                <div className="rounded-lg bg-muted p-2">
+                  <Upload className="w-6 h-6 text-primary" />
                 </div>
                 <div>
-                  <h2 className="text-2xl font-bold text-white">克隆新声音</h2>
-                  <p className="text-purple-200/60 text-sm">上传 30-90 秒的高质量音频样本</p>
+                  <h2 className="text-xl font-semibold text-card-foreground">克隆新声音</h2>
+                  <p className="text-muted-foreground text-sm">上传 30-90 秒的高质量音频样本</p>
                 </div>
               </div>
 
-              <form onSubmit={handleClone} className="space-y-6">
-                <div>
-                  <Label htmlFor="audio-file" className="text-purple-100 font-medium mb-2 block">
+              <form onSubmit={handleClone} className="grid gap-5 md:grid-cols-2 md:gap-x-8">
+                <div className="min-w-0 md:row-span-2">
+                  <Label htmlFor="audio-file" className="text-foreground font-medium mb-2 block">
                     音频文件
                   </Label>
                   <div className="relative">
@@ -903,23 +840,23 @@ export function VoiceStudio() {
                       accept=".mp3,.wav,audio/mpeg,audio/wav"
                       onChange={handleFileChange}
                       disabled={cloning}
-                      className="hidden"
+                      className="peer sr-only"
                     />
                     <div
                       onClick={() => fileInputRef.current?.click()}
                       className={cn(
-                        "h-32 rounded-2xl border-2 border-dashed transition-all duration-300 cursor-pointer flex flex-col items-center justify-center gap-3",
+                        "flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-4 text-center peer-focus-visible:outline-2 peer-focus-visible:outline-ring",
                         file
-                          ? "border-purple-500/50 bg-purple-500/10"
-                          : "border-white/20 bg-white/5 hover:border-purple-500/50 hover:bg-white/10"
+                          ? "border-primary bg-primary/5"
+                          : "border-input bg-muted/40 hover:border-primary hover:bg-muted"
                       )}
                     >
                       {file ? (
                         <>
-                          <FileAudio className="w-8 h-8 text-purple-300" />
+                          <FileAudio className="w-8 h-8 text-primary" />
                           <div className="text-center">
-                            <p className="text-white font-medium">{file.name}</p>
-                            <p className="text-purple-300/60 text-sm">
+                            <p className="wrap-anywhere text-card-foreground font-medium">{file.name}</p>
+                            <p className="text-muted-foreground text-sm">
                               {formatFileSize(file.size)}
                               {fileDuration !== null ? ` · ${Math.round(fileDuration)} 秒` : ""}
                             </p>
@@ -932,7 +869,7 @@ export function VoiceStudio() {
                               e.stopPropagation();
                               resetFile();
                             }}
-                            className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
+                            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                           >
                             <X className="w-4 h-4 mr-1" />
                             移除
@@ -940,10 +877,10 @@ export function VoiceStudio() {
                         </>
                       ) : (
                         <>
-                          <Upload className="w-10 h-10 text-purple-300/60" />
+                          <Upload className="w-10 h-10 text-muted-foreground" />
                           <div className="text-center">
-                            <p className="text-white font-medium">点击上传音频</p>
-                            <p className="text-purple-300/60 text-sm">支持 MP3、WAV 格式，最大 50 MB</p>
+                            <p className="text-card-foreground font-medium">点击上传音频</p>
+                            <p className="text-muted-foreground text-sm">支持 MP3、WAV 格式，最大 50 MB</p>
                           </div>
                         </>
                       )}
@@ -957,7 +894,7 @@ export function VoiceStudio() {
                 </div>
 
                 <div>
-                  <Label htmlFor="voice-name" className="text-purple-100 font-medium mb-2 block">
+                  <Label htmlFor="voice-name" className="text-foreground font-medium mb-2 block">
                     声音名称
                   </Label>
                   <Input
@@ -971,11 +908,11 @@ export function VoiceStudio() {
                     placeholder="例如：张三的声音"
                     maxLength={VOICE_NAME_MAX_LENGTH}
                     disabled={cloning}
-                    className="h-12 bg-white/5 border-white/10 text-white placeholder:text-purple-300/40 focus:border-purple-500/50 focus:ring-purple-500/20"
+                    className="h-11 bg-background"
                   />
                   <p className={cn(
                     "text-xs mt-2",
-                    nameHint ? "text-red-300" : "text-purple-300/60"
+                    nameHint ? "text-destructive" : "text-muted-foreground"
                   )}>
                     {nameHint ?? `${name.length}/${VOICE_NAME_MAX_LENGTH} 字符`}
                   </p>
@@ -985,7 +922,7 @@ export function VoiceStudio() {
                   <Button
                     type="submit"
                     disabled={cloning || !name.trim() || !file}
-                    className="flex-1 h-14 text-lg font-semibold rounded-2xl bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white shadow-lg shadow-purple-500/50 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex-1 h-11 font-semibold"
                   >
                     {cloning ? (
                       <>
@@ -1004,7 +941,7 @@ export function VoiceStudio() {
                     variant="outline"
                     onClick={handleReset}
                     disabled={cloning}
-                    className="h-14 px-6 rounded-2xl bg-white/10 border-white/20 text-white hover:bg-white/20"
+                    className="h-11 px-5"
                   >
                     重置
                   </Button>
@@ -1013,10 +950,10 @@ export function VoiceStudio() {
                 {!showCreationProgress && cloneStatus && (
                   <div
                     className={cn(
-                      "p-4 rounded-xl border backdrop-blur-sm transition-all duration-300",
+                      "rounded-lg border p-4 md:col-span-2",
                       cloneStatus.error
-                        ? "bg-red-500/10 border-red-500/30"
-                        : "bg-purple-500/10 border-purple-500/30"
+                        ? "bg-destructive/5 border-destructive/30"
+                        : "bg-muted/50 border-border"
                     )}
                   >
                     <StatusText message={cloneStatus} />
@@ -1027,26 +964,26 @@ export function VoiceStudio() {
 
             {/* Creation Progress */}
             {showCreationProgress && (
-              <div ref={progressRef} className="bg-white/5 backdrop-blur-xl rounded-3xl border border-white/10 p-8 shadow-2xl scroll-mt-4">
-                <h3 className="text-xl font-semibold text-white mb-4">模型创建进度</h3>
+              <div ref={progressRef} className="studio-panel scroll-mt-4">
+                <h3 className="text-xl font-semibold text-card-foreground mb-4">模型创建进度</h3>
                 {cloning ? (
-                  <div className="rounded-2xl bg-blue-500/10 border border-blue-500/30 p-6">
+                  <div className="rounded-lg bg-muted/50 border border-border p-6">
                     <div className="flex items-center gap-3 mb-3">
-                      <Loader2 className="w-5 h-5 text-blue-300 animate-spin" />
-                      <span className="text-blue-200 font-medium">正在创建模型…</span>
+                      <Loader2 className="w-5 h-5 text-primary animate-spin" />
+                      <span className="text-foreground font-medium">正在创建模型…</span>
                     </div>
-                    <p className="text-purple-200/70 text-sm">正在上传音频并创建模型，请稍候。</p>
-                    <div className="mt-4 h-2 bg-blue-900/30 rounded-full overflow-hidden">
-                      <div className="h-full w-1/2 bg-gradient-to-r from-blue-400 to-cyan-400 rounded-full animate-pulse" />
+                    <p className="text-muted-foreground text-sm">正在上传音频并创建模型，请稍候。</p>
+                    <div className="mt-4 h-2 bg-muted rounded-full overflow-hidden">
+                      <div className="h-full w-1/2 bg-primary rounded-full animate-pulse" />
                     </div>
                   </div>
                 ) : createdVoice ? (
-                  <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-6">
+                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-6">
                     <div className="flex items-center gap-3 mb-3">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-300" />
-                      <span className="text-emerald-200 font-medium">创建成功</span>
+                      <CheckCircle2 className="w-5 h-5 text-emerald-800 dark:text-emerald-300" />
+                      <span className="text-emerald-800 dark:text-emerald-300 font-medium">创建成功</span>
                     </div>
-                    <p className="text-purple-200/70 text-sm">
+                    <p className="text-muted-foreground text-sm">
                       {createdVoice.state === "trained"
                         ? "模型训练完成！"
                         : "模型已创建，正在训练，状态会自动更新。"}
@@ -1054,19 +991,19 @@ export function VoiceStudio() {
                   </div>
                 ) : (
                   <>
-                    <div className="rounded-2xl bg-red-500/10 border border-red-500/30 p-6">
+                    <div className="rounded-lg bg-destructive/5 border border-destructive/30 p-6">
                       <div className="flex items-center gap-3 mb-3">
-                        <CircleAlert className="w-5 h-5 text-red-300" />
-                        <span className="text-red-200 font-medium">创建失败</span>
+                        <CircleAlert className="w-5 h-5 text-destructive" />
+                        <span className="text-destructive font-medium">创建失败</span>
                       </div>
-                      <p className="text-purple-200/70 text-sm">{creationError}</p>
+                      <p className="text-muted-foreground text-sm">{creationError}</p>
                     </div>
                     <div className="mt-4 flex flex-wrap justify-center gap-3">
                       <Button
                         type="button"
                         onClick={() => void submitClone()}
                         disabled={cloning || !file || !name.trim()}
-                        className="h-10 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white px-6"
+                        className="h-10 px-5"
                       >
                         重试创建
                       </Button>
@@ -1074,7 +1011,7 @@ export function VoiceStudio() {
                         type="button"
                         variant="outline"
                         onClick={backToEdit}
-                        className="h-10 rounded-xl bg-white/10 border-white/20 text-white hover:bg-white/20 px-6"
+                        className="h-10 px-5"
                       >
                         返回修改
                       </Button>
@@ -1085,22 +1022,22 @@ export function VoiceStudio() {
             )}
 
             {/* Models Grid */}
-            <div className="bg-white/5 backdrop-blur-xl rounded-3xl border border-white/10 p-8 shadow-2xl">
-              <div className="flex items-center justify-between mb-6">
+            <div className="studio-panel">
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
-                  <div className="p-3 rounded-xl bg-gradient-to-br from-blue-500/20 to-cyan-500/20 border border-blue-500/30">
-                    <FileAudio className="w-6 h-6 text-blue-300" />
+                  <div className="rounded-lg bg-muted p-2">
+                    <FileAudio className="w-6 h-6 text-primary" />
                   </div>
                   <div>
-                    <h2 className="text-2xl font-bold text-white">我的声音模型</h2>
-                    <p className="text-purple-200/60 text-sm">共 {voices.length} 个模型</p>
+                    <h2 className="text-xl font-semibold text-card-foreground">我的声音模型</h2>
+                    <p className="text-muted-foreground text-sm">共 {voices.length} 个模型</p>
                   </div>
                 </div>
                 <Button
                   onClick={() => void loadVoices({ restart: true })}
                   disabled={listing || cloning || deleting}
                   variant="ghost"
-                  className="text-purple-200 hover:text-white hover:bg-white/10"
+                  className="text-foreground hover:bg-accent"
                 >
                   <RefreshCw className={cn("w-4 h-4 mr-2", listing && "animate-spin")} />
                   刷新
@@ -1108,14 +1045,14 @@ export function VoiceStudio() {
               </div>
 
               {voices.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 text-center">
-                  <AudioLines className="w-16 h-16 text-purple-300/40 mb-4" />
-                  <p className="text-purple-200/60 text-lg mb-6">还没有模型</p>
+                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed bg-muted/30 px-4 py-8 text-center">
+                  <AudioLines className="size-8 text-muted-foreground mb-4" />
+                  <p className="text-muted-foreground text-lg mb-6">还没有模型</p>
                   <Button
                     type="button"
                     onClick={startNewModel}
                     disabled={cloning}
-                    className="h-12 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white px-8"
+                    className="h-10 bg-secondary px-5 text-secondary-foreground hover:bg-accent"
                   >
                     创建第一个模型
                   </Button>
@@ -1139,19 +1076,19 @@ export function VoiceStudio() {
                         onClick={() => setModelPage(Math.max(0, safePage - 1))}
                         disabled={safePage === 0}
                         variant="ghost"
-                        className="text-purple-200 hover:text-white hover:bg-white/10"
+                        className="text-foreground hover:bg-accent"
                       >
                         <ChevronLeft className="w-4 h-4 mr-1" />
                         上一页
                       </Button>
-                      <span className="text-purple-200">
+                      <span className="text-foreground">
                         {safePage + 1} / {pageCount}
                       </span>
                       <Button
                         onClick={() => setModelPage(Math.min(pageCount - 1, safePage + 1))}
                         disabled={safePage >= pageCount - 1}
                         variant="ghost"
-                        className="text-purple-200 hover:text-white hover:bg-white/10"
+                        className="text-foreground hover:bg-accent"
                       >
                         下一页
                         <ChevronRight className="w-4 h-4 ml-1" />
@@ -1164,21 +1101,21 @@ export function VoiceStudio() {
           </div>
         ) : (
           /* TTS Section */
-          <div className="bg-white/5 backdrop-blur-xl rounded-3xl border border-white/10 p-8 shadow-2xl max-w-4xl mx-auto">
+          <div className="studio-panel max-w-3xl">
             <div className="flex items-center gap-3 mb-6">
-              <div className="p-3 rounded-xl bg-gradient-to-br from-blue-500/20 to-cyan-500/20 border border-blue-500/30">
-                <AudioLines className="w-6 h-6 text-blue-300" />
+              <div className="rounded-lg bg-muted p-2">
+                <AudioLines className="w-6 h-6 text-primary" />
               </div>
               <div>
-                <h2 className="text-2xl font-bold text-white">文本转语音</h2>
-                <p className="text-purple-200/60 text-sm">选择声音模型，输入文本生成语音</p>
+                <h2 className="text-xl font-semibold text-card-foreground">文本转语音</h2>
+                <p className="text-muted-foreground text-sm">选择声音模型，输入文本生成语音</p>
               </div>
             </div>
 
             <div className="space-y-6">
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <Label htmlFor="voice-select" className="text-purple-100 font-medium">
+                  <Label htmlFor="voice-select" className="text-foreground font-medium">
                     选择声音
                   </Label>
                   <Button
@@ -1186,7 +1123,7 @@ export function VoiceStudio() {
                     disabled={listing}
                     variant="ghost"
                     size="sm"
-                    className="text-purple-200 hover:text-white hover:bg-white/10"
+                    className="text-foreground hover:bg-accent"
                   >
                     <RefreshCw className={cn("w-3 h-3 mr-1", listing && "animate-spin")} />
                     刷新
@@ -1202,16 +1139,16 @@ export function VoiceStudio() {
                 >
                   <SelectTrigger
                     id="voice-select"
-                    className="h-12 bg-white/5 border-white/10 text-white focus:border-purple-500/50 focus:ring-purple-500/20"
+                    className="h-11 min-w-0 bg-background [&_[data-slot=select-value]]:truncate"
                   >
                     <SelectValue placeholder="请选择一个声音模型" />
                   </SelectTrigger>
-                  <SelectContent className="bg-slate-800 border-white/10">
+                  <SelectContent className="max-w-[var(--radix-select-trigger-width)] border-border bg-popover text-popover-foreground">
                     {voices.map((voice) => (
                       <SelectItem
                         key={voice.id}
                         value={voice.id}
-                        className="text-white hover:bg-white/10"
+                        className="wrap-anywhere text-popover-foreground focus:bg-accent"
                       >
                         {voice.name} ({STATE_LABELS[voice.state]})
                       </SelectItem>
@@ -1221,13 +1158,11 @@ export function VoiceStudio() {
 
                 {selectedVoice && (
                   <div className="mt-3 flex items-center gap-2">
-                    <span className="text-sm text-purple-200/60">状态:</span>
+                    <span className="text-sm text-muted-foreground">状态:</span>
                     <Badge
                       className={cn(
                         "border",
-                        STATE_STYLES[selectedVoice.state].bg,
-                        STATE_STYLES[selectedVoice.state].text,
-                        STATE_STYLES[selectedVoice.state].border
+                        STATE_STYLES[selectedVoice.state]
                       )}
                     >
                       {STATE_LABELS[selectedVoice.state]}
@@ -1245,10 +1180,10 @@ export function VoiceStudio() {
               <form onSubmit={handleSpeak} className="space-y-6">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <Label htmlFor="speech-text" className="text-purple-100 font-medium">
+                    <Label htmlFor="speech-text" className="text-foreground font-medium">
                       输入文本
                     </Label>
-                    <span className="text-xs text-purple-300/60">
+                    <span className="text-xs text-muted-foreground">
                       {text.length}/{MAX_TEXT_LENGTH}
                     </span>
                   </div>
@@ -1260,14 +1195,14 @@ export function VoiceStudio() {
                     rows={8}
                     disabled={generating}
                     maxLength={MAX_TEXT_LENGTH}
-                    className="resize-none bg-white/5 border-white/10 text-white placeholder:text-purple-300/40 focus:border-purple-500/50 focus:ring-purple-500/20"
+                    className="min-h-44 resize-y bg-background"
                   />
                 </div>
 
                 <Button
                   type="submit"
                   disabled={generating || !selectedVoice || selectedVoice.state !== "trained" || !text.trim()}
-                  className="w-full h-14 text-lg font-semibold rounded-2xl bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 text-white shadow-lg shadow-blue-500/50 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full h-11 font-semibold"
                 >
                   {generating ? (
                     <>
@@ -1285,10 +1220,10 @@ export function VoiceStudio() {
                 {speechStatus && (
                   <div
                     className={cn(
-                      "p-4 rounded-xl border backdrop-blur-sm transition-all duration-300",
+                      "p-4 rounded-xl border",
                       speechStatus.error
-                        ? "bg-red-500/10 border-red-500/30"
-                        : "bg-blue-500/10 border-blue-500/30"
+                        ? "bg-destructive/5 border-destructive/30"
+                        : "bg-muted/50 border-border"
                     )}
                   >
                     <StatusText message={speechStatus} />
@@ -1297,10 +1232,10 @@ export function VoiceStudio() {
               </form>
 
               {audioUrl && (
-                <div className="p-6 rounded-2xl bg-gradient-to-br from-purple-500/10 to-pink-500/10 border border-purple-500/30 space-y-4">
+                <div className="space-y-4 rounded-lg border bg-muted/40 p-4">
                   <div className="flex items-center gap-3 mb-4">
-                    <Volume2 className="w-5 h-5 text-purple-300" />
-                    <span className="text-purple-100 font-medium">生成的语音</span>
+                    <Volume2 className="w-5 h-5 text-primary" />
+                    <span className="text-foreground font-medium">生成的语音</span>
                   </div>
                   <audio
                     controls
@@ -1315,7 +1250,7 @@ export function VoiceStudio() {
                   />
                   <Button
                     asChild
-                    className="w-full h-12 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20"
+                    className="h-10 bg-secondary text-secondary-foreground hover:bg-accent"
                   >
                     <a href={audioUrl} download="speech.mp3">
                       <Download className="w-4 h-4 mr-2" />
@@ -1337,20 +1272,21 @@ export function VoiceStudio() {
           if (!open) restoreScrollPosition();
         }}
       >
-        <AlertDialogContent className="bg-slate-800 border-white/10">
+        <AlertDialogContent className="border-border bg-popover text-popover-foreground">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-white">删除声音模型</AlertDialogTitle>
-            <AlertDialogDescription className="text-purple-200/60">
+            <AlertDialogTitle className="text-card-foreground">删除声音模型</AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere text-muted-foreground">
+              {selectedVoice && <strong className="block text-foreground">{selectedVoice.name}</strong>}
               此操作将同时删除本地记录和 Fish Audio 上的私有声音，无法恢复。确定要继续吗？
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="bg-white/10 text-white hover:bg-white/20 border-white/10">
+            <AlertDialogCancel className="border-input bg-background hover:bg-accent">
               取消
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={() => void handleDelete()}
-              className="bg-gradient-to-r from-red-500 to-pink-500 text-white hover:from-red-600 hover:to-pink-600"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               确认删除
             </AlertDialogAction>
