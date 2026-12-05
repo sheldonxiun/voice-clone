@@ -1,26 +1,28 @@
 # 声音克隆与文本转语音
 
-本机个人使用的语音工作台，只做两件事：
+![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524-339933?logo=nodedotjs&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-1. **声音克隆** —— 上传 30–90 秒的 MP3/WAV 参考音频，生成私有声音模型。
-2. **文本转语音** —— 选择一个私有声音模型，输入文字生成语音，可在线播放和下载。
+本机个人使用的语音工作台，基于 [Fish Audio](https://fish.audio) 提供两个功能：
 
-服务只监听 `127.0.0.1:3000`，不提供登录、多用户、任务队列或生成历史；Fish Audio 只在服务端调用，`FISH_API_KEY` 不进入浏览器，克隆与合成失败不自动重试。
+1. **声音克隆** —— 上传 30–90 秒的 MP3/WAV 参考音频，在 Fish Audio 创建私有声音模型。
+2. **文本转语音** —— 选择一个已就绪的声音模型，输入文字生成 MP3，可在线播放和下载。
+
+服务只监听 `127.0.0.1:3000`，不提供登录、多用户、任务队列或生成历史；Fish Audio 只在服务端调用，`FISH_API_KEY` 不进入浏览器，克隆与合成失败不自动重试。项目为个人自用、按需维护，接口与行为可能随上游调整。
 
 技术栈：**Next.js 16 App Router + React 19 + TypeScript strict + Tailwind CSS v4 + shadcn/ui + SQLite**。
 
 ## 主要功能
 
-**克隆声音**
+**声音克隆**
 
 - 拖放或选择单个 MP3/WAV；前端预检格式、大小与时长，接入后再次校验扩展名与实际音频格式一致。
 - 名称 1–100 字符，自动去除首尾与连续空白；与已有模型同名（忽略大小写与全角差异）时直接提示，不发起请求。
 - 创建过程展示进度状态卡；失败保留名称与音频便于重试；上游 502/504 提示结果不确定，先核对再克隆。
-
-**声音库**
-
-- 卡片展示名称、状态与创建时间，按创建时间倒序；每页 6 个。
-- 支持名称搜索与「全部 / 可用 / 进行中 / 失败」筛选，筛选变化回到第一页；加载中显示骨架，空结果可一键清除筛选。
+- 声音库卡片展示名称、状态与创建时间，按创建时间倒序，每页 6 个；支持名称搜索与「全部 / 可用 / 进行中 / 失败」筛选，筛选变化回到第一页，加载中显示骨架，空结果可一键清除筛选。
 - 未就绪声音每 3 秒轮询，最多 20 次，也可手动刷新；删除前明确提示会同时删除本地记录与上游模型且不可恢复。
 
 **文本转语音**
@@ -50,9 +52,12 @@
 ## 快速开始
 
 ```bash
+git clone https://github.com/sheldonxiun/voice-clone.git
+cd voice-clone
+
 npm install
 cp .env.example .env      # PowerShell: Copy-Item .env.example .env
-# 编辑 .env，填写 FISH_API_KEY(从 Fish Audio 申请 )
+# 编辑 .env，填入在 Fish Audio 控制台申请的 FISH_API_KEY
 
 npm run dev
 ```
@@ -91,8 +96,6 @@ E2E 默认不访问真实 Fish；只有显式传入音频路径（`node scripts/
 | `FISH_API_BASE_URL` | `https://api.fish.audio` | 上游地址，通常不需要改 |
 | `DATA_DIR` | `./data` | SQLite 目录，相对路径按项目根解析 |
 
-真实 `.env`、`data/`、音频文件与构建产物均已加入 `.gitignore`。
-
 ## 接口
 
 | 方法 | 路径 | 要点 |
@@ -129,6 +132,7 @@ docs/fish-audio/         Fish Audio 官方文档摘录，改上游请求前先�
 DESIGN.md                配色、布局、交互与验收口径
 TODO.md                  任务清单与最近验证记录
 AGENTS.md / CLAUDE.md    仓库协作说明
+LICENSE                  MIT 许可证
 ```
 
 ## 测试与验收
@@ -138,6 +142,42 @@ AGENTS.md / CLAUDE.md    仓库协作说明
 - `node scripts/voices-e2e.mjs` 用本机 Edge 走完创建、训练、搜索筛选、合成、播放/下载、删除，并检查桌面与 390px 布局。
 - 最近的验证结果与历史记录见 `TODO.md` 文首。
 
-## 不做的事
+## 项目边界
 
-不做登录与多用户、生成历史、批量任务、音频归档、跨设备访问，也不在克隆或合成失败后自动重试。参考音频只用于当次上传，不长期保存；未经确认不要处理、切片或删除根目录的音频素材。
+不做登录与多用户、生成历史、批量任务、音频归档、跨设备访问，也不在克隆或合成失败后自动重试。声音库只记录模型 ID、名称、状态与创建时间，参考音频不落盘归档。
+
+## 隐私与数据
+
+- `FISH_API_KEY` 只从服务端 `.env` 读取，不会下发到浏览器；`.env`、`data/`、音频文件与构建产物均在 `.gitignore` 中。
+- 本机 SQLite 只保存模型 ID、名称、状态与创建时间，不保存参考音频；上传的音频仅在创建声音时转发给 Fish Audio，请同时阅读其隐私政策与服务条款。
+- 提交 issue 或 PR 时，请勿附带真实的 `.env`、数据库文件、生成的音频或他人声音样本。
+
+## 贡献
+
+欢迎通过 Issue 反馈问题，或先开 Issue 讨论方案后再提交 PR。
+
+- 提交前运行 `npm run typecheck` 与 `npm test`；涉及 UI 或完整流程时再跑 `node scripts/voices-e2e.mjs`。
+- 行为变更需同步更新测试与 `AGENTS.md` / `CLAUDE.md`，UI 变更同步 `DESIGN.md`，完成项写入 `TODO.md`。
+- 保持项目定位：单机、单实例、无登录、无任务队列；不要为测试引入真实 Fish Audio 调用或真实密钥。
+- 默认使用 TypeScript strict 与现有组件、样式约定，不引入新的 UI 依赖库。
+
+## 安全
+
+- 发现安全漏洞或密钥泄露，请通过仓库 **Security → Report a vulnerability** 私密反馈，不要公开创建 Issue。该入口需要在仓库设置中启用 Private vulnerability reporting；若不可用，先开一个不含任何细节的 Issue 请求私下联系。
+- `FISH_API_KEY` 一旦泄露，请立即到 Fish Audio 控制台轮换；本仓库与提交历史都不应包含任何密钥。
+- 本应用只监听本机，默认不对外网开放；若自行暴露到网络，需要额外的鉴权与 TLS，不在本项目支持范围内。
+
+## 免责声明
+
+- 本项目与 Fish Audio 无隶属或背书关系，仅调用其公开 HTTP API。使用前需自行注册账号、配置 API Key，并遵守其服务条款、计费规则与速率限制。
+- 声音克隆涉及生物特征信息：请确保你对参考音频拥有合法使用权，或已取得声音本人的明确授权；不得用于冒充他人、欺诈、虚假信息、骚扰或其他违法用途。
+- 合成音频请按所在地区法律与平台规则标注合成属性；因使用本项目产生的费用、内容与法律风险由使用者自行承担。
+- 软件按“现状”提供，不附带任何明示或暗示担保。
+
+## 致谢
+
+感谢 [Fish Audio](https://fish.audio) 提供声音克隆与语音合成 API，以及 [Next.js](https://nextjs.org)、[React](https://react.dev)、[Tailwind CSS](https://tailwindcss.com)、[shadcn/ui](https://ui.shadcn.com)、[Radix UI](https://www.radix-ui.com)、[undici](https://undici.nodejs.org)、[Lucide](https://lucide.dev)、[Vitest](https://vitest.dev) 与 [Testing Library](https://testing-library.com) 等开源项目。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源，Copyright (c) 2026 sheldonxiun。
