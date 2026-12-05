@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
-import { makeWav } from "../src/test/audio-fixtures.ts";
+import { makeMp3, makeWav } from "../src/test/audio-fixtures.ts";
 
 const audioPath = process.argv[2]; // An explicit file opts into a real Fish upload.
 const name = `验收-${crypto.randomUUID()}`;
@@ -17,11 +17,18 @@ let retainData = false;
 try {
   const env = { ...process.env, DATA_DIR: dataDir };
   if (!audioPath) {
+    let statusReads = 0;
     upstream = createServer(async (req, res) => {
       for await (const chunk of req) {} // Consume the multipart upload.
       if (req.method === "POST" && req.url === "/model") {
         res.writeHead(201, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ _id: "test-model", state: "trained" }));
+        res.end(JSON.stringify({ _id: "test-model", state: "created" }));
+      } else if (req.method === "GET" && req.url === "/model/test-model") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ _id: "test-model", state: ++statusReads === 1 ? "training" : "trained" }));
+      } else if (req.method === "POST" && req.url === "/v1/tts") {
+        res.writeHead(200, { "Content-Type": "audio/mpeg" });
+        res.end(Buffer.from(makeMp3(1)));
       } else if (req.method === "DELETE" && req.url === "/model/test-model") {
         res.writeHead(204).end();
       } else {
@@ -42,24 +49,79 @@ try {
   }
   assert.ok(base, "生产服务启动失败，请先运行 npm run build");
   browser = await chromium.launch({ channel: "msedge", headless: true });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 1680, height: 1000 } });
   await page.goto(base);
+  const nav = page.getByRole("navigation", { name: "工作区" });
+  const switchTo = async section => {
+    if (section === "声音库") {
+      await nav.getByRole("button", { name: "克隆声音", exact: true }).click();
+      await page.getByRole("button", { name: "查看声音库", exact: true }).click();
+    } else {
+      await nav.getByRole("button", { name: section, exact: true }).click();
+    }
+  };
+  assert.equal(await nav.getByRole("button", { name: "声音库", exact: true }).count(), 0);
+  async function checkWidth() {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "页面超出视口宽度");
+  }
+  await page.getByRole("heading", { name: "克隆私有声音" }).waitFor();
+  const formBounds = await page.locator("form").boundingBox();
+  const asideBounds = await page.getByRole("complementary", { name: "克隆参考信息" }).boundingBox();
+  assert.ok(formBounds.x + formBounds.width <= asideBounds.x, "桌面端的辅助信息位于表单右侧");
+  const libraryBounds = await page.locator(".library-section").boundingBox();
+  assert.ok(libraryBounds.y >= Math.max(formBounds.y + formBounds.height, asideBounds.y + asideBounds.height), "声音库位于克隆模块下方");
+  await checkWidth();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkWidth();
   await page.getByLabel("声音名称").fill(name);
   await page.getByLabel("音频文件").setInputFiles(audioPath ?? {
     name: "sample.wav", mimeType: "audio/wav", buffer: Buffer.from(makeWav(30)),
   });
   const created = page.waitForResponse(r => r.url() === base + "/api/voices" && r.request().method() === "POST", { timeout: 205000 });
-  await page.getByRole("button", { name: "开始克隆" }).click();
+  await page.getByRole("button", { name: "提交并在 Fish Audio 创建" }).click();
   const result = await created;
   console.log(new Date().toISOString(), "POST /api/voices", result.status(), name);
   assert.equal(result.status(), 201);
   retainData = Boolean(audioPath);
   const { id } = await result.json();
+  await switchTo("声音库");
+  await checkWidth();
+  if (!audioPath) {
+    await page.locator(".library-section").getByText("训练中", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "用于文本转语音" }).click();
+    assert.equal(await page.getByLabel("选择声音").inputValue(), id);
+    await page.getByLabel("输入文本").fill("一段用于验收的合成文本");
+    const speech = page.waitForResponse(r => r.url() === base + "/api/tts" && r.request().method() === "POST");
+    await page.getByRole("button", { name: "生成语音" }).click();
+    assert.equal((await speech).status(), 200);
+    const audio = page.getByLabel("试听生成的语音");
+    await page.getByRole("button", { name: "播放语音", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("audio")?.currentTime > 0);
+    await page.getByRole("button", { name: "暂停语音", exact: true }).click();
+    assert.equal(await audio.evaluate(element => element.paused), true);
+    const progress = page.getByRole("slider", { name: "播放进度" });
+    await progress.focus();
+    await progress.press("ArrowRight");
+    assert.ok(await audio.evaluate(element => element.currentTime > 0));
+    await page.getByRole("button", { name: "静音", exact: true }).click();
+    assert.equal(await audio.evaluate(element => element.muted), true);
+    await page.getByRole("button", { name: "取消静音", exact: true }).click();
+    assert.equal(await audio.evaluate(element => element.muted), false);
+    await checkWidth();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("link", { name: "下载 MP3" }).click(),
+    ]);
+    assert.equal(download.suggestedFilename(), "speech.mp3");
+    assert.equal(await download.failure(), null);
+    await switchTo("声音库");
+  }
   await page.getByRole("button", { name: `删除模型 ${name}` }).click();
   const deleted = page.waitForResponse(r => r.url() === base + "/api/voices/" + encodeURIComponent(id) && r.request().method() === "DELETE");
   await page.getByRole("button", { name: "确认删除" }).click();
   assert.equal((await deleted).status(), 204);
   await page.reload();
+  await switchTo("声音库");
   await page.getByRole("button", { name: "创建第一个模型" }).waitFor();
   assert.deepEqual((await (await page.request.get(base + "/api/voices")).json()).voices, []);
   retainData = false;

@@ -79,4 +79,66 @@ describe("POST /api/tts", () => {
 
     expect(response.status).toBe(404);
   });
+
+  it("声明超过 64 KiB 时在读取请求体前返回 413", async () => {
+    const request = new Request(url, {
+      method: "POST", body: "{}", headers: { "content-length": String(64 * 1024 + 1) },
+    });
+    expect((await POST(request)).status).toBe(413);
+    expect(request.bodyUsed).toBe(false);
+    expect(storeMock.get).not.toHaveBeenCalled();
+    expect(fishMock.synthesize).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "1"])("实际超限时返回 413 并取消流，不信任 Content-Length=%s", async (declared) => {
+    const cancel = vi.fn();
+    let chunks = 0;
+    const request = new Request(url, {
+      method: "POST",
+      headers: declared ? { "content-length": declared } : {},
+      body: new ReadableStream({
+        pull(controller) {
+          controller.enqueue(new Uint8Array(32 * 1024));
+          chunks += 1;
+        },
+        cancel,
+      }, { highWaterMark: 0 }),
+      duplex: "half",
+    } as RequestInit);
+    const response = await POST(request);
+    expect(response.status).toBe(413);
+    expect((await response.json()).detail).toContain("64 KiB");
+    expect(chunks).toBe(3);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(request.body?.locked).toBe(false);
+    expect(storeMock.get).not.toHaveBeenCalled();
+    expect(fishMock.synthesize).not.toHaveBeenCalled();
+  });
+
+  it("接受 5000 字符的 JSON 转义中文文本", async () => {
+    storeMock.get.mockResolvedValue({ id: "voice-1", name: "旁白", state: "trained" });
+    fishMock.synthesize.mockResolvedValue(new Uint8Array([0xff, 0xfb, 0x90]));
+    const response = await POST(new Request(url, {
+      method: "POST", body: '{"voice_id":"voice-1","text":"' + "\\u4f60".repeat(5000) + '"}',
+    }));
+    expect(response.status).toBe(200);
+    expect(fishMock.synthesize).toHaveBeenCalledWith("voice-1", "你".repeat(5000));
+  });
+
+  it.each(["", "{invalid"])("非法 JSON 保持返回 422：%s", async (body) => {
+    expect((await POST(new Request(url, { method: "POST", body }))).status).toBe(422);
+    expect(storeMock.get).not.toHaveBeenCalled();
+  });
+
+  it("读取失败返回安全的 422 提示", async () => {
+    const request = new Request(url, {
+      method: "POST",
+      body: new ReadableStream({ start(controller) { controller.error(new Error("private input")); } }),
+      duplex: "half",
+    } as RequestInit);
+    const response = await POST(request);
+    expect(response.status).toBe(422);
+    expect((await response.json()).detail).toContain("请检查输入");
+    expect(storeMock.get).not.toHaveBeenCalled();
+  });
 });

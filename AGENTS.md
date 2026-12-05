@@ -12,7 +12,7 @@
 
 ```powershell
 npm install
-Copy-Item .env.example .env   # 然后填写 FISH_API_KEY
+Copy-Item .env.example .env   # 然后填写 FISH_API_KEY（bash: cp .env.example .env）
 
 # 开发（固定 127.0.0.1:3000）
 npm run dev
@@ -24,35 +24,40 @@ npm run start
 # 类型检查与测试
 npm run typecheck
 npm test
-node scripts/voices-e2e.mjs          # 先构建，使用 Edge 和本地模拟上游验收创建、删除
+node scripts/voices-e2e.mjs          # 先构建，使用 Edge 和本地模拟上游验收创建、训练、合成播放下载、删除及移动布局
 npm run test:watch                    # 监听模式
 npx vitest run src/lib/fish.test.ts   # 单个文件
 ```
 
 需要代理时，pip 与 Fish 请求分别配置；本应用在 `.env` 设置 `FISH_PROXY`，不会隐式使用系统代理。
 
+本项目没有 ESLint/Prettier 脚本，提交前用 `npm run typecheck` 与 `npm test` 验证。
+
 ## 目录
 
 ```
-src/app/              # App Router 页面与 route handlers
+src/app/              # App Router 页面、layout 与全局样式（globals.css 存放主题 token）
 src/app/api/voices/   # GET/POST 声音；[id] DELETE
 src/app/api/tts/      # POST 合成
-src/components/       # VoiceStudio（客户端组件）与 shadcn/ui
+src/components/       # voice-studio.tsx 状态容器 + clone/library/tts 面板（各配 *.module.css）
+src/components/ui/    # 仅 button 与 alert-dialog
 src/lib/              # config、fish、db、audio-duration、body-limit、voice-name、errors、request-guard、types
-data/                 # voices.db / 旧 voices.json（不提交）
-docs/fish-audio/      # Fish Audio 文档汇总
+data/                 # voices.db（含 -wal/-shm，不提交）
+docs/fish-audio/      # Fish Audio 官方文档摘录；改上游请求前先查这里
+DESIGN.md             # 配色/布局/交互与验收口径；改 UI 前先读
+TODO.md               # 任务清单；开工前写入，验证后勾选
 ```
 
 ## 架构要点
 
 - **运行模型**：Next App Router；所有 API route handler 显式 `runtime = "nodejs"`、`dynamic = "force-dynamic"`。SQLite 是进程内同步访问，单实例运行，不要引入多 worker/多实例共享同一数据库文件的写入假设。
 - **数据层**：`src/lib/db.ts` 使用 `node:sqlite` 的 `DatabaseSync`，表 `voices(id, name, state, created_at)`，启用 WAL 和 busy_timeout；`Voice.createdAt` 为可选的 ISO 时间，接口原样返回。`VoiceStore.list/get/insert/update/delete`；`update` 只更新已存在记录，返回 `false`，绝不追加，避免刷新复活删除项。默认路径为 `DATA_DIR/voices.db`，单例由 `getVoiceStore()` 懒加载。
-- **Fish 客户端**：`src/lib/fish.ts` 使用 `undici` fetch；可选 `ProxyAgent`。`createVoice` 使用 multipart（`type=tts`、`visibility=private`、`train_mode=fast`、`voices` 文件），必须使用 `undici` 导出的 `FormData`；与全局 `FormData` 混用会被序列化为 `text/plain`，导致上游 415/502。`getVoice` 默认 5 秒超时，`synthesize` 校验 MIME 和 ID3/MP3 帧头。克隆/合成都**不重试**；502/504 在克隆时改为“结果不确定，先检查 Fish Audio”的提示。
+- **Fish 客户端**：`src/lib/fish.ts` 使用 `undici` fetch；可选 `ProxyAgent`。`createVoice` 使用 multipart（`type=tts`、`visibility=private`、`train_mode=fast`、`voices` 文件），必须使用 `undici` 导出的 `FormData`；与全局 `FormData` 混用会被序列化为 `text/plain`，导致上游 415/502。`next.config.mjs` 的 `serverExternalPackages` 必须保留 `undici`，否则服务端会拿到全局实现。`getVoice` 默认 5 秒超时，`synthesize` 校验 MIME 和 ID3/MP3 帧头。克隆/合成都**不重试**；502/504 在克隆时改为“结果不确定，先检查 Fish Audio”的提示。
 - **状态刷新**：`GET /api/voices` 只查询 `created`/`training` 声音；同一声音用模块级 `Set` 做 single-flight（预算耗尽后下轮从首个未处理模型继续）；每个声音 5 秒超时，整次刷新 8 秒预算，剩余不足 250ms 时停止并追加 `warning`；`store.update` 只更新已存在记录；单个失败汇总为 `warning`；最后重新读取数据库再返回。
 - **上传**：`POST /api/voices` 先用 `Content-Length` 预检（>51 MiB 返回 413），再由 `src/lib/body-limit.ts` 的 `readLimitedBody` 按实际累计字节限制请求体（超限立即取消流并返回 413），然后解析表单；名称 1–100 字符；名称会去除首尾/连续空白，并用 NFKC + 小写键查重，创建期间占用名称键，数据库已有同名时返回 409；每次只接受 1 个文件，仅限 `.mp3`/`.wav`，且扩展名与实际音频格式必须匹配；时长 30–90 秒（WAV 按 data/byteRate，MP3 按 Xing/VBRI 或逐帧累计）；文件非空、≤50 MiB。上游成功但 SQLite 保存失败时返回 500，消息包含声音 ID 并提示不要重复克隆。
 - **删除**：`DELETE /api/voices/[id]` 先调用 Fish Audio 删除上游模型（404 视为已删除），成功后删除本地 SQLite 记录，返回 204；本地不存在返回 404；上游删除失败时保留本地记录并返回错误。前端用 shadcn AlertDialog 明确提示会同时删除上游且不可恢复。
 - **本机防护**：`src/lib/request-guard.ts` 的 `assertLocalHost` 校验 Host 为 127.0.0.1/localhost/::1；`assertLocalWrite` 额外要求 Origin 与 scheme+Host 完全同源（缺少 Origin 的 curl 允许）。GET 声音列表也校验 Host。`next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy；CSP 仅在开发环境允许 `unsafe-eval` 与 `ws:`/`wss:`，生产环境不允许。
-- **前端**：`src/components/voice-studio.tsx` 是单个客户端组件；包含“声音克隆 / 文本转语音”工作区；声音克隆页“创建新模型”表单在上、“我的模型”列表在下。点击创建后滚动到下方“模型创建进度”显示创建中/成功/失败，失败时保留输入并可重试；模型以卡片展示 `createdAt`、状态，可切换用于 TTS、删除或分页浏览。集中管理按钮禁用、AbortController（列表 30 秒，克隆/合成 200 秒）、3 秒轮询（最多 20 次）、删除确认、Blob URL 生命周期（`pagehide` 时释放）。失败保留输入和旧音频；新音频释放旧 URL。DELETE 直接处理 204，不解析 JSON。
+- **前端**：VoiceStudio 将声音库展示在克隆模块下方，侧栏提供克隆声音和文本转语音入口，查看声音库按钮滚动定位到模型区域；文本转语音保留独立工作区，共享声音列表、草稿、请求与音频 URL。克隆页支持拖放、进度反馈和失败重试；声音库支持分页、删除确认并选中就绪声音用于合成。列表超时 30 秒，克隆及合成超时 200 秒，待训练状态每 3 秒轮询最多 20 次。合成失败保留旧音频，替换或 pagehide 时释放 URL。pagehide 中止在途请求；从 bfcache 恢复（pageshow persisted）时清除被中止请求的忙状态、提示结果不确定并重新加载列表。文本转语音下拉与声音库同样按创建时间倒序。
 - **错误**：可预期错误抛 `AppError`，统一 `{"detail":"中文提示"}`；不把请求体、密钥或上游响应体写入错误/日志。
 
 ## API 路由
@@ -62,7 +67,7 @@ docs/fish-audio/      # Fish Audio 文档汇总
 | `POST` | `/api/voices` | multipart `name` + 单个 `audio`；MP3/WAV、30–90 秒；201 JSON Voice，同名 409 |
 | `GET` | `/api/voices` | `{voices, warning}`（Voice 含 `createdAt`）；刷新未就绪、single-flight（预算耗尽后下轮从首个未处理模型继续）、no-store |
 | `DELETE` | `/api/voices/[id]` | 删除上游与本地记录；上游 404 视为已删除；成功 204，本地不存在 404 |
-| `POST` | `/api/tts` | 仅接受 `voice_id`、`text`；声音不存在 404，非 `trained` 409，输入非法 422；返回 `audio/mpeg`，no-store |
+| `POST` | `/api/tts` | 仅接受 `voice_id`、`text`；请求体按声明长度预检与实际字节限制为 64 KiB（超限 413），文本限 5,000 字符；声音不存在 404，非 `trained` 409，输入非法 422；返回 `audio/mpeg`，no-store |
 
 ## 测试约定
 
@@ -84,6 +89,13 @@ docs/fish-audio/      # Fish Audio 文档汇总
 ## 工作约定
 
 - 开发前把商定的任务写入 `TODO.md`，完成并实际验证后再勾选。
-- 代码遵循 TypeScript strict；Tailwind v4 无 `tailwind.config`；shadcn 组件在 `src/components/ui`。
+- 代码遵循 TypeScript strict；Tailwind v4 无 `tailwind.config`，主题 token 在 `src/app/globals.css`；面板样式用 CSS Module，shadcn 组件在 `src/components/ui`。
 - 未经确认不要替换、切片、上传或删除根目录音频素材。
 - 不要把密钥、音频内容或用户文本写入日志、错误信息或提交。
+- 创建结果不确定时保留安全的连接/超时原因及上游 HTTP 状态码，并提示先核对 Fish Audio；不自动重试，不回显上游响应体。
+
+- TTS 自定义播放器与深色橙色 UI 一致，通过原生 HTMLAudioElement 事件同步播放、时间、进度与音量；支持键盘操作及 MP3 下载。
+- 删除请求与克隆、合成一样有 200 秒前端超时；删除结束或克隆失败后继续轮询其余待训练声音。Fish 响应体读取超时保留 504，拒绝非音频 MIME 时取消响应流。
+- `src/components/ui` 仅保留当前使用的 button 与 alert-dialog；Vitest 使用 Vite 内置 `resolve.tsconfigPaths` 解析路径别名。
+- 前端音频时长探测缓存当前 File 的解析 Promise，选择、提交、重试共享读取；重置或更换文件时替换缓存，不保存原始字节。组件卸载后不得继续发起克隆请求。声音排序按 voices 变化缓存，每个日期仅解析一次。
+- 可用技能：Sentry `code-review` 检查正确性、安全、性能与测试覆盖；Vercel `vercel-react-best-practices` 指导 React/Next.js 优化。按实际收益选规则，保留本项目单实例与本机运行约束。

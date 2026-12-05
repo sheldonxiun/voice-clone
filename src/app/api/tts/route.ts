@@ -1,4 +1,5 @@
 import { getVoiceStore } from "@/lib/db";
+import { readLimitedBody } from "@/lib/body-limit";
 import { AppError, errorResponse } from "@/lib/errors";
 import { getFishClient } from "@/lib/fish";
 import { assertLocalWrite } from "@/lib/request-guard";
@@ -7,6 +8,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const INVALID_INPUT = "请检查输入：声音 ID 不能为空，文本限 1–5,000 字符。";
+// 足以容纳 5,000 个 JSON 转义字符，同时限制解析前的内存分配。
+const MAX_REQUEST_BYTES = 64 * 1024;
+const SIZE_ERROR = "合成请求不能超过 64 KiB，请缩短文本后重试。";
 
 function readBody(payload: unknown): { voiceId: string; text: string } {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
@@ -29,9 +33,18 @@ export async function POST(request: Request): Promise<Response> {
   try {
     assertLocalWrite(request);
 
+    const declaredLength = request.headers.get("content-length")?.trim();
+    if (declaredLength && /^\d+$/.test(declaredLength) && Number(declaredLength) > MAX_REQUEST_BYTES) {
+      throw new AppError(413, SIZE_ERROR);
+    }
+    const body = await readLimitedBody(request, MAX_REQUEST_BYTES, {
+      size: SIZE_ERROR,
+      read: INVALID_INPUT,
+    });
+
     let payload: unknown;
     try {
-      payload = await request.json();
+      payload = JSON.parse(new TextDecoder().decode(body));
     } catch {
       throw new AppError(422, INVALID_INPUT);
     }

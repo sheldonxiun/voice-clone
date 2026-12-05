@@ -178,6 +178,7 @@ describe("FishClient.createVoice", () => {
 
     expect(error.status).toBe(502);
     expect(error.message).toContain("无法确认");
+    expect(error.message).toContain("无效的声音信息");
   });
 
   it.each([401, 402, 403, 404, 413, 429])(
@@ -216,6 +217,7 @@ describe("FishClient.createVoice", () => {
       .catch(errorOf)) as AppError;
 
     expect(error.status).toBe(status);
+    expect(error.message).toContain(`HTTP ${status}`);
     expect(error.message).toContain("无法确认");
     expect(error.message).toContain("避免重复克隆");
   });
@@ -235,7 +237,29 @@ describe("FishClient.createVoice", () => {
       .catch(errorOf)) as AppError;
 
     expect(error.status).toBe(504);
+    expect(error.message).toContain("请求超时");
     expect(error.message).toContain("避免重复克隆");
+  });
+
+  it("retains a safe connection failure reason without retrying or exposing details", async () => {
+    let requests = 0;
+    const client = new FishClient(settings(), async () => {
+      requests += 1;
+      throw new TypeError("test-key upstream-secret-detail");
+    });
+    const error = (await client.createVoice({
+      name: "声音",
+      file: sampleFile(),
+      filename: "source.wav",
+      contentType: "audio/wav",
+    }).catch(errorOf)) as AppError;
+
+    expect(requests).toBe(1);
+    expect(error.status).toBe(502);
+    expect(error.message).toContain("无法连接 Fish Audio");
+    expect(error.message).toContain("避免重复克隆");
+    expect(error.message).not.toContain("test-key");
+    expect(error.message).not.toContain("upstream-secret-detail");
   });
 
   it("rejects request when the API key is missing without calling fetch", async () => {
@@ -457,6 +481,36 @@ describe("FishClient.synthesize", () => {
     const error = (await client.synthesize("voice-1", "文本").catch(errorOf)) as AppError;
 
     expect(error.status).toBe(502);
+  });
+});
+
+describe("upstream response body handling", () => {
+  function timedOutResponse(contentType: string): Response {
+    return new Response(new ReadableStream({
+      start(controller) { controller.error(new DOMException("private upstream detail", "TimeoutError")); },
+    }), { headers: { "content-type": contentType } });
+  }
+
+  it("preserves timeouts while reading voice JSON and warns about uncertain creation", async () => {
+    const client = new FishClient(settings(), async () => timedOutResponse("application/json"));
+    await expect(client.getVoice(voice)).rejects.toMatchObject({ status: 504, message: expect.stringContaining("超时") });
+    const error = await client.createVoice({ name: "新声音", file: sampleFile(), filename: "source.wav", contentType: "audio/wav" }).catch(errorOf);
+    expect(error).toMatchObject({ status: 504, message: expect.stringContaining("避免重复克隆") });
+    expect((error as AppError).message).toContain("超时");
+    expect((error as AppError).message).not.toContain("private upstream detail");
+  });
+
+  it("preserves timeouts while reading synthesized audio", async () => {
+    const client = new FishClient(settings(), async () => timedOutResponse("audio/mpeg"));
+    await expect(client.synthesize("voice-1", "文本")).rejects.toMatchObject({ status: 504, message: expect.stringContaining("超时") });
+  });
+
+  it("cancels rejected MIME responses without consuming their body", async () => {
+    const cancel = vi.fn();
+    const response = new Response(new ReadableStream({ cancel }), { headers: { "content-type": "text/html" } });
+    const client = new FishClient(settings(), async () => response);
+    await expect(client.synthesize("voice-1", "文本")).rejects.toMatchObject({ status: 502 });
+    expect(cancel).toHaveBeenCalledOnce();
   });
 });
 

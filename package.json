@@ -13,8 +13,6 @@
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.2.1",
-    "@radix-ui/react-label": "^2.1.17",
-    "@radix-ui/react-select": "^2.4.1",
     "@radix-ui/react-slot": "^1.5.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -38,7 +36,6 @@
     "playwright-core": "^1.65.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
-    "vite-tsconfig-paths": "^6.1.1",
     "vitest": "^5.1.2"
   },
   "engines": {

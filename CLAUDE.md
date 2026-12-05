@@ -10,28 +10,30 @@ Next.js 16 App Router + React 19 + TypeScript strict + Tailwind CSS v4 + shadcn/
 
 ```powershell
 npm install
-Copy-Item .env.example .env   # 填写 FISH_API_KEY
+Copy-Item .env.example .env   # 填写 FISH_API_KEY（bash: cp .env.example .env）
 npm run dev                   # 127.0.0.1:3000
 
 npm run build
 npm run start
 npm run typecheck
 npm test
-node scripts/voices-e2e.mjs          # 先构建，使用 Edge 和本地模拟上游验收创建、删除
+node scripts/voices-e2e.mjs          # 先构建，使用 Edge 和本地模拟上游验收创建、训练、合成播放下载、删除及移动布局
 npm run test:watch            # 监听模式
 npx vitest run src/lib/fish.test.ts
 ```
 
-需要 Node.js 24+（`node:sqlite`）。代理只在 `.env` 的 `FISH_PROXY` 配置，不使用系统代理。
+需要 Node.js 24+（`node:sqlite`）。代理只在 `.env` 的 `FISH_PROXY` 配置，不使用系统代理。没有 ESLint/Prettier 脚本，用 `npm run typecheck` 与 `npm test` 验证。
 
 ## 结构
 
 ```
 src/app/api/voices/route.ts       # GET/POST
-src/app/api/voices/[id]/route.ts  # DELETE 本地记录
+src/app/api/voices/[id]/route.ts  # DELETE 上游模型与本地记录
 src/app/api/tts/route.ts          # POST 合成
-src/components/voice-studio.tsx   # 客户端主界面
-src/components/ui/                # shadcn/ui
+src/app/globals.css               # 主题 token
+src/components/voice-studio.tsx   # 客户端状态容器
+src/components/*-panel.tsx        # 克隆 / 声音库 / TTS 面板，各配同名 .module.css
+src/components/ui/                # 仅 button 与 alert-dialog
 src/lib/db.ts                     # SQLite VoiceStore
 src/lib/audio-duration.ts         # MP3/WAV 时长解析
 src/lib/voice-name.ts             # 名称规范化与查重
@@ -40,20 +42,22 @@ src/lib/fish.ts                   # Fish Audio 客户端
 src/lib/request-guard.ts          # Origin/Host 校验
 src/lib/config.ts                 # 环境配置
 src/lib/types.ts                  # Voice 类型
+DESIGN.md                         # UI 配色/布局/验收口径
+TODO.md                           # 任务清单；开工前写入，验证后勾选
 ```
 
 ## 架构要点
 
 - API route handler 全部 `runtime = "nodejs"`、`dynamic = "force-dynamic"`；SQLite 同步访问，单实例运行。
 - `VoiceStore`：WAL、`list/get/insert/update/delete`；`update` 只更新已存在记录，绝不追加；默认 `DATA_DIR/voices.db`。
-- `FishClient`：undici、可选 ProxyAgent；multipart 必须使用 undici 的 `FormData`（混用全局 FormData 会退化为 text/plain、上游 415/502）；克隆/合成不重试；克隆 502/504 提示结果不确定；5 秒状态查询超时；MP3 MIME/帧头校验。
+- `FishClient`：undici、可选 ProxyAgent；multipart 必须使用 undici 的 `FormData`（混用全局 FormData 会退化为 text/plain、上游 415/502）；`next.config.mjs` 的 `serverExternalPackages` 必须保留 `undici`；克隆/合成不重试；克隆 502/504 提示结果不确定；5 秒状态查询超时；MP3 MIME/帧头校验。
 - `GET /api/voices`：仅刷新 created/training；模块级 Set single-flight（预算耗尽后下轮从首个未处理模型继续）；每声音 5 秒超时、整次 8 秒预算、剩余 <250ms 停止；失败汇总 warning；最后重读数据库。
 - `POST /api/voices`：`Content-Length` 预检 + `readLimitedBody` 实际字节限制（51 MiB）；名称 1–100、规范化后查重，创建期间占用名称键（同名 409），仅 1 个文件，限 MP3/WAV，时长 30–90 秒；本地保存失败带声音 ID，不要重复克隆。
-- `POST /api/tts`：仅接受 `voice_id`/`text`；声音不存在 404、非 trained 409、输入非法 422；返回 `audio/mpeg`。
+- `POST /api/tts`：仅接受 `voice_id`/`text`；请求体按声明长度预检与实际字节限制为 64 KiB（超限 413），文本限 5,000 字符；声音不存在 404、非 trained 409、输入非法 422；返回 `audio/mpeg`。
 - `DELETE`：先删 Fish Audio 上游（404 视为已删除），再删本地 SQLite，成功 204、本地不存在 404；上游失败保留本地；AlertDialog 提示不可恢复。
 - `assertLocalHost` / `assertLocalWrite`：Host 限本机；写请求 Origin 必须与 scheme+Host 同源；GET 列表也校验 Host。
 - `next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy。
-- UI：声音克隆/文本转语音工作区；创建表单在上、我的模型列表在下；点击创建后在下方“模型创建进度”显示创建中/成功/失败，失败时可重试并保留输入；模型卡片展示 `createdAt`/状态，可“使用此模型”、删除和分页；3 秒轮询最多 20 次、AbortController（列表 30 秒、克隆/合成 200 秒）、Blob URL 释放（含 pagehide）、DELETE 204 不解析 JSON、失败保留输入和旧音频。
+- UI：VoiceStudio 将声音库展示在克隆模块下方，侧栏提供克隆声音和文本转语音入口，查看声音库按钮滚动定位到模型区域；文本转语音保留独立工作区，共享声音列表、草稿、请求与音频 URL。克隆页支持拖放、进度反馈和失败重试；声音库支持分页、删除确认并选中就绪声音用于合成。列表超时 30 秒，克隆及合成超时 200 秒，待训练状态每 3 秒轮询最多 20 次。合成失败保留旧音频，替换或 pagehide 时释放 URL。pagehide 中止在途请求；bfcache 恢复时清除忙状态、提示结果不确定并重新加载。TTS 下拉与声音库同样按创建时间倒序。
 
 ## 测试
 
@@ -70,3 +74,10 @@ Vitest + Testing Library；测试不访问真实 Fish。组件测试用 `// @vit
 | `DATA_DIR` | `./data` |
 
 不要提交 `.env`、`data/`、`.cache/` 或音频；未经确认不要处理根目录音频素材。
+- 创建结果不确定时保留安全的连接/超时原因及上游 HTTP 状态码，并提示先核对 Fish Audio；不自动重试，不回显上游响应体。
+
+- TTS 自定义播放器与深色橙色 UI 一致，通过原生 HTMLAudioElement 事件同步播放、时间、进度与音量；支持键盘操作及 MP3 下载。
+- 删除请求与克隆、合成一样有 200 秒前端超时；删除结束或克隆失败后继续轮询其余待训练声音。Fish 响应体读取超时保留 504，拒绝非音频 MIME 时取消响应流。
+- `src/components/ui` 仅保留当前使用的 button 与 alert-dialog；Vitest 使用 Vite 内置 `resolve.tsconfigPaths` 解析路径别名。
+- 前端音频时长探测缓存当前 File 的解析 Promise，选择、提交、重试共享读取；重置或更换文件时替换缓存，不保存原始字节。组件卸载后不得继续发起克隆请求。声音排序按 voices 变化缓存，每个日期仅解析一次。
+- 可用技能：Sentry `code-review` 检查正确性、安全、性能与测试覆盖；Vercel `vercel-react-best-practices` 指导 React/Next.js 优化。按实际收益选规则，保留本项目单实例与本机运行约束。

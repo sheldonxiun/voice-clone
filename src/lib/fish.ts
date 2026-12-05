@@ -71,20 +71,21 @@ function mapUpstreamError(status: number): AppError {
     return new AppError(400, UPSTREAM_MESSAGES[422]);
   }
   if (status === 504) {
-    return new AppError(504, TIMEOUT_MESSAGE);
+    return new AppError(504, "Fish Audio 服务返回超时（HTTP 504）。");
   }
   const message = UPSTREAM_MESSAGES[status];
   if (message) {
     return new AppError(status, message);
   }
-  return new AppError(502, "Fish Audio 服务暂时不可用，请稍后手动重试。");
+  return new AppError(502, `Fish Audio 服务暂时不可用（HTTP ${status}）。`);
 }
 
 async function parseVoice(response: Response, name: string): Promise<Voice> {
   let payload: unknown;
   try {
     payload = await response.json();
-  } catch {
+  } catch (error) {
+    if (isTimeoutError(error)) throw new AppError(504, TIMEOUT_MESSAGE);
     throw new AppError(502, INVALID_VOICE_MESSAGE);
   }
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
@@ -134,7 +135,7 @@ export class FishClient {
       return await parseVoice(response, input.name);
     } catch (error) {
       if (error instanceof AppError && (error.status === 502 || error.status === 504)) {
-        throw new AppError(error.status, UNCERTAIN_CREATE_MESSAGE);
+        throw new AppError(error.status, `${error.message} ${UNCERTAIN_CREATE_MESSAGE}`);
       }
       throw error;
     }
@@ -173,12 +174,14 @@ export class FishClient {
       body: JSON.stringify({ text, reference_id: voiceId, format: "mp3" }),
     });
     if (!ALLOWED_AUDIO_TYPES.has(mediaTypeOf(response))) {
+      await response.body?.cancel().catch(() => undefined);
       throw new AppError(502, INVALID_AUDIO_MESSAGE);
     }
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(await response.arrayBuffer());
-    } catch {
+    } catch (error) {
+      if (isTimeoutError(error)) throw new AppError(504, TIMEOUT_MESSAGE);
       throw new AppError(502, INVALID_AUDIO_MESSAGE);
     }
     if (bytes.length === 0 || !isMp3(bytes)) {

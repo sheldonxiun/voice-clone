@@ -8,6 +8,7 @@ describe("readLimitedBody", () => {
     const request = new Request(url, { method: "POST", body: new Uint8Array([1, 2, 3]) });
     const body = await readLimitedBody(request, 3);
     expect([...body]).toEqual([1, 2, 3]);
+    expect(request.body?.locked).toBe(false);
   });
 
   it("rejects an actual body larger than the limit even without Content-Length", async () => {
@@ -38,5 +39,6 @@ describe("readLimitedBody", () => {
       duplex: "half",
     } as RequestInit);
     await expect(readLimitedBody(request, 10)).rejects.toBeInstanceOf(AppError);
+    expect(request.body?.locked).toBe(false);
   });
 });
