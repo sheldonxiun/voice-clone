@@ -14,7 +14,7 @@
 .editor {
   display: grid;
   gap: 24px;
-  justify-items: start;
+  justify-items: stretch;
 }
 
 .field,
@@ -40,13 +40,36 @@
 
 .fieldHeader {
   justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
+
+.textMeta { display: flex; align-items: center; gap: 10px; }
 
 .counter {
   color: var(--muted-foreground);
   font-size: .8rem;
   font-variant-numeric: tabular-nums;
+  transition: color .15s ease;
 }
+
+.counterWarning { color: #ffb09c; }
+
+.clearText {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  transition: color .15s ease, background-color .15s ease, border-color .15s ease;
+}
+
+.clearText:hover:not(:disabled) { background: #211b16; border-color: var(--border); color: var(--foreground); }
 
 .selectWrap {
   position: relative;
@@ -83,10 +106,38 @@
   min-height: 180px;
   resize: vertical;
   line-height: 1.65;
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
 
-.field select:focus-visible,
 .field textarea:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px rgba(255, 172, 89, .16);
+}
+
+.shortcut {
+  margin-top: 8px;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+}
+
+.shortcut kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #1d1915;
+  color: #e7dfd5;
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.generate {
+  width: 100%;
+  min-height: 44px;
+  font-size: 14.5px;
+}
+
+.field select:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -154,6 +205,41 @@
   text-align: center;
 }
 
+.generating {
+  display: grid;
+  place-items: center;
+  gap: 14px;
+  min-height: 145px;
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px dashed #4a3d2c;
+  border-radius: 6px;
+  background: radial-gradient(120% 100% at 50% 0%, rgba(255, 159, 64, .05), transparent 65%), #13110f;
+  color: var(--muted-foreground);
+  font-size: .88rem;
+  text-align: center;
+}
+
+.wave { display: flex; align-items: center; justify-content: center; gap: 4px; height: 36px; }
+.wave span {
+  width: 5px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--primary);
+  animation: wave 1.1s ease-in-out infinite;
+}
+.wave span:nth-child(2) { animation-delay: .1s; }
+.wave span:nth-child(3) { animation-delay: .2s; }
+.wave span:nth-child(4) { animation-delay: .3s; }
+.wave span:nth-child(5) { animation-delay: .4s; }
+.wave span:nth-child(6) { animation-delay: .5s; }
+.wave span:nth-child(7) { animation-delay: .6s; }
+
+@keyframes wave {
+  0%, 100% { height: 8px; opacity: .5; }
+  50% { height: 32px; opacity: 1; }
+}
+
 .result {
   display: grid;
   gap: 16px;
@@ -167,7 +253,7 @@
   padding: 18px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #13110f;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .015), transparent 60%), #13110f;
 }
 
 .transport {
@@ -180,12 +266,13 @@
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   color: var(--primary-foreground);
   background: var(--primary);
-  transition: background .15s, transform .15s;
+  box-shadow: 0 8px 18px rgba(255, 159, 64, .2);
+  transition: background .15s, transform .15s, box-shadow .15s;
 }
 
 .playButton:hover { background: #ffb565; }
@@ -200,8 +287,8 @@
   display: block;
   appearance: none;
   width: 100%;
-  height: 24px;
-  margin: 2px 0;
+  height: 30px;
+  margin: 0;
   border-radius: 4px;
   background-color: transparent;
   background-image: linear-gradient(#40362c, #40362c);
@@ -215,18 +302,19 @@
 
 .slider::-webkit-slider-thumb {
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--primary);
+  box-shadow: 0 0 0 3px rgba(255, 159, 64, .14);
 }
 
 .slider::-webkit-slider-runnable-track { height: 12px; background: transparent; }
 .slider::-moz-range-track { height: 4px; background: transparent; }
 
 .slider::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border: 0;
   border-radius: 50%;
   background: var(--primary);
@@ -266,4 +354,12 @@
 
 @media (max-width: 950px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 480px) {
+  .transport { gap: 12px; }
+  .playerActions { flex-wrap: wrap; gap: 10px; }
+  .volume { width: auto; flex: 1; }
+  .playerActions .download { flex: 1; justify-content: center; }
+  .shortcut { display: none; }
 }

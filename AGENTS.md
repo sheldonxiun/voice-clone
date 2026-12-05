@@ -57,7 +57,7 @@ TODO.md               # 任务清单；开工前写入，验证后勾选
 - **上传**：`POST /api/voices` 先用 `Content-Length` 预检（>51 MiB 返回 413），再由 `src/lib/body-limit.ts` 的 `readLimitedBody` 按实际累计字节限制请求体（超限立即取消流并返回 413），然后解析表单；名称 1–100 字符；名称会去除首尾/连续空白，并用 NFKC + 小写键查重，创建期间占用名称键，数据库已有同名时返回 409；每次只接受 1 个文件，仅限 `.mp3`/`.wav`，且扩展名与实际音频格式必须匹配；时长 30–90 秒（WAV 按 data/byteRate，MP3 按 Xing/VBRI 或逐帧累计）；文件非空、≤50 MiB。上游成功但 SQLite 保存失败时返回 500，消息包含声音 ID 并提示不要重复克隆。
 - **删除**：`DELETE /api/voices/[id]` 先调用 Fish Audio 删除上游模型（404 视为已删除），成功后删除本地 SQLite 记录，返回 204；本地不存在返回 404；上游删除失败时保留本地记录并返回错误。前端用 shadcn AlertDialog 明确提示会同时删除上游且不可恢复。
 - **本机防护**：`src/lib/request-guard.ts` 的 `assertLocalHost` 校验 Host 为 127.0.0.1/localhost/::1；`assertLocalWrite` 额外要求 Origin 与 scheme+Host 完全同源（缺少 Origin 的 curl 允许）。GET 声音列表也校验 Host。`next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy；CSP 仅在开发环境允许 `unsafe-eval` 与 `ws:`/`wss:`，生产环境不允许。
-- **前端**：VoiceStudio 将声音库展示在克隆模块下方，侧栏提供克隆声音和文本转语音入口，查看声音库按钮滚动定位到模型区域；文本转语音保留独立工作区，共享声音列表、草稿、请求与音频 URL。克隆页支持拖放、进度反馈和失败重试；声音库支持分页、删除确认并选中就绪声音用于合成。列表超时 30 秒，克隆及合成超时 200 秒，待训练状态每 3 秒轮询最多 20 次。合成失败保留旧音频，替换或 pagehide 时释放 URL。pagehide 中止在途请求；从 bfcache 恢复（pageshow persisted）时清除被中止请求的忙状态、提示结果不确定并重新加载列表。文本转语音下拉与声音库同样按创建时间倒序。
+- **前端**：VoiceStudio 将声音库展示在克隆模块下方，侧栏提供克隆声音和文本转语音入口，查看声音库按钮滚动定位到模型区域；文本转语音保留独立工作区，共享声音列表、草稿、请求与音频 URL。克隆页支持拖放、文件移除、进度反馈和失败重试；声音库支持名称搜索、状态筛选、分页、加载骨架、选中高亮、删除确认并选中就绪声音用于合成。桌面端主区标题栏吸顶并适配锚点偏移。列表超时 30 秒，克隆及合成超时 200 秒，待训练状态每 3 秒轮询最多 20 次。合成失败保留旧音频，替换或 pagehide 时释放 URL。pagehide 中止在途请求；从 bfcache 恢复（pageshow persisted）时清除被中止请求的忙状态、提示结果不确定并重新加载列表。文本转语音下拉与声音库同样按创建时间倒序。
 - **错误**：可预期错误抛 `AppError`，统一 `{"detail":"中文提示"}`；不把请求体、密钥或上游响应体写入错误/日志。
 
 ## API 路由

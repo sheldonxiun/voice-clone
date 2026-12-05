@@ -88,6 +88,13 @@ try {
   await checkWidth();
   if (!audioPath) {
     await page.locator(".library-section").getByText("训练中", { exact: true }).waitFor();
+    await page.getByLabel("搜索模型").fill(name);
+    assert.equal(await page.locator(".library-section").getByRole("heading", { name }).count(), 1);
+    await page.getByRole("button", { name: "清除搜索", exact: true }).click();
+    await page.getByRole("button", { name: "进行中", exact: true }).click();
+    await page.locator(".library-section").getByText("训练中", { exact: true }).waitFor();
+    await checkWidth();
+    await page.getByRole("button", { name: "全部", exact: true }).click();
     await page.getByRole("button", { name: "用于文本转语音" }).click();
     assert.equal(await page.getByLabel("选择声音").inputValue(), id);
     await page.getByLabel("输入文本").fill("一段用于验收的合成文本");

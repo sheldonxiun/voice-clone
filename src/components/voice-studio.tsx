@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Mic, Layers, Volume2, ChevronRight } from "lucide-react";
+import { Mic, Layers, Volume2, ChevronDown, ChevronRight } from "lucide-react";
 import { ClonePanel } from "./clone-panel";
 import { LibraryPanel } from "./library-panel";
 import { TtsPanel } from "./tts-panel";
@@ -187,6 +187,7 @@ export function VoiceStudio() {
     .sort((left, right) => right.timestamp - left.timestamp || right.index - left.index)
     .map(({ voice }) => voice), [voices]);
   const createdVoice = createdId ? voices.find((voice) => voice.id === createdId) ?? null : null;
+  const pendingCount = voices.filter((voice) => isPending(voice.state)).length;
   const nameRuleError = name.trim() ? validateVoiceName(name) : null;
   const nameHint = nameRuleError ?? (hasDuplicateVoiceName(name, voices) ? DUPLICATE_NAME_MESSAGE : null);
 
@@ -709,14 +710,18 @@ export function VoiceStudio() {
       </aside>
       <main className="studio-main" ref={mainRef}>
         <header className="studio-header"><div><h1>{section.title}</h1><p>{section.description}</p></div>
-          {workspace !== "tts" && <button className="secondary-button" onClick={() => navigate("library")}><Layers size={15}/>查看声音库</button>}
+          {workspace !== "tts" && <button className="secondary-button" onClick={() => navigate("library")} title="滚动到克隆页下方的声音库">
+            <Layers size={15} aria-hidden="true" />查看声音库
+            <span className="library-count" data-pending={pendingCount > 0 ? "true" : undefined} aria-hidden="true">{voices.length}</span>
+            <ChevronDown size={14} className="library-jump" aria-hidden="true" />
+          </button>}
         </header>
         <div className="workspace-body">
           {workspace !== "tts" && <ClonePanel name={name} onName={setName} nameHint={nameHint} file={file} fileDuration={fileDuration}
-            onFiles={handleFiles} onReset={handleReset} onSubmit={submitClone} cloning={cloning} busy={busy} fileStatus={fileStatus}
+            onFiles={handleFiles} onReset={handleReset} onClearFile={resetFile} onSubmit={submitClone} cloning={cloning} busy={busy} fileStatus={fileStatus}
             cloneStatus={cloneStatus} creationError={creationError} createdVoice={createdVoice} onUse={useModel}/>}
           {workspace !== "tts" && <div className="library-section" ref={libraryRef}>
-            <LibraryPanel voices={orderedVoices} listing={listing} busy={busy} voiceStatus={voiceStatus}
+            <LibraryPanel voices={orderedVoices} listing={listing} busy={busy} voiceStatus={voiceStatus} selectedId={selectedId}
               onRefresh={refreshVoices} onUse={useModel} onDelete={handleDelete} onClone={goToClone}/>
           </div>}
           {workspace === "tts" && <TtsPanel voices={orderedVoices} selectedId={selectedId} onSelect={selectVoice} text={text} onText={setText}

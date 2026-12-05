@@ -561,4 +561,46 @@ test("从 bfcache 恢复时清除被中止的请求状态并重新加载声音",
   expect(screen.getByText("页面恢复前生成请求已中断，可重新生成。")).toBeTruthy();
   expect(calls.filter(call => call.method === "GET").length).toBe(gets + 1);
 });
+
+test("声音库支持按名称搜索、状态筛选与清除筛选", async () => {
+  fetchHandler = async () => mockResponse({ body: { voices: [
+    { id: "ready", name: "可用模型", state: "trained" },
+    { id: "pending", name: "训练中的模型", state: "training" },
+  ], warning: null } });
+  render(<VoiceStudio />);
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "可用模型" });
+  await user.type(screen.getByLabelText("搜索模型"), "训练");
+  expect(screen.queryByRole("heading", { name: "可用模型" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "训练中的模型" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "清除搜索" }));
+  await user.click(screen.getByRole("button", { name: "进行中" }));
+  expect(screen.queryByRole("heading", { name: "可用模型" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "训练中的模型" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "全部" }));
+  expect(screen.getByRole("heading", { name: "可用模型" })).toBeTruthy();
+  await user.type(screen.getByLabelText("搜索模型"), "不存在");
+  expect(await screen.findByText("没有找到匹配的模型。")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "清除筛选" }));
+  expect(screen.getByRole("heading", { name: "可用模型" })).toBeTruthy();
+  expect((screen.getByLabelText("搜索模型") as HTMLInputElement).value).toBe("");
+});
+
+test("移除已选文件时保留声音名称", async () => {
+  render(<VoiceStudio />);
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "测试声音" });
+  await user.type(screen.getByLabelText("声音名称"), "草稿");
+  await user.upload(screen.getByLabelText("音频文件"), new File(["audio"], "sample.mp3", { type: "audio/mpeg" }));
+  expect(screen.getByText("sample.mp3")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "移除文件" }));
+  expect(screen.queryByText("sample.mp3")).toBeNull();
+  expect((screen.getByLabelText("声音名称") as HTMLInputElement).value).toBe("草稿");
+});
+
+test("声音库默认高亮用于合成的声音", async () => {
+  render(<VoiceStudio />);
+  await screen.findByRole("heading", { name: "测试声音" });
+  expect(document.querySelector('li[data-selected="true"]')?.textContent).toContain("测试声音");
+});
 });
