@@ -1,19 +1,50 @@
-.openidea/
+# 依赖与构建产物
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.turbo/
+.vercel/
+
+# 本地配置与密钥
 .env
 .env.*
 !.env.example
+
+# 本地数据与素材
 /data/
+/res/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# 音频文件（仅在本地保留）
 *.mp3
 *.wav
 *.m4a
 *.aac
 *.opus
-node_modules/
-.next/
-out/
-coverage/
-*.db
-*.db-journal
-*.tsbuildinfo
-*.db-wal
-*.db-shm
+*.flac
+*.ogg
+
+# 测试与工具缓存
+playwright-report/
+test-results/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# 编辑器与系统文件
+.openidea/
+.idea/
+.vscode/*
+!.vscode/settings.json
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini

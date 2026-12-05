@@ -132,6 +132,7 @@ docs/fish-audio/         Fish Audio 官方文档摘录，改上游请求前先�
 DESIGN.md                配色、布局、交互与验收口径
 TODO.md                  任务清单与最近验证记录
 AGENTS.md / CLAUDE.md    仓库协作说明
+SECURITY.md              漏洞报告与安全策略
 LICENSE                  MIT 许可证
 ```
 
@@ -163,8 +164,10 @@ LICENSE                  MIT 许可证
 
 ## 安全
 
-- 发现安全漏洞或密钥泄露，请通过仓库 **Security → Report a vulnerability** 私密反馈，不要公开创建 Issue。该入口需要在仓库设置中启用 Private vulnerability reporting；若不可用，先开一个不含任何细节的 Issue 请求私下联系。
-- `FISH_API_KEY` 一旦泄露，请立即到 Fish Audio 控制台轮换；本仓库与提交历史都不应包含任何密钥。
+详细流程见 [SECURITY.md](SECURITY.md)。
+
+- 发现安全漏洞或密钥泄露，请通过仓库 **Security → Report a vulnerability** 私密反馈，不要公开创建 Issue；若该入口未启用，先开一个不含任何细节的 Issue 请求私下联系。
+- `FISH_API_KEY` 一旦泄露，请立即到 Fish Audio 控制台轮换；仅在本地删除文件不足以消除泄露，还需清理提交历史。
 - 本应用只监听本机，默认不对外网开放；若自行暴露到网络，需要额外的鉴权与 TLS，不在本项目支持范围内。
 
 ## 免责声明
