@@ -81,3 +81,22 @@ test("播放失败显示可重试提示，换音频后重置进度与错误", as
   expect(progress.value).toBe("0");
   expect(progress.disabled).toBe(true);
 });
+
+test("Ctrl/⌘+Enter 提交生成并可清空文本", () => {
+  const props = panelProps();
+  props.voices = [{ id: "v1", name: "可用声音", state: "trained" }];
+  props.selectedId = "v1";
+  render(<TtsPanel {...props} />);
+  fireEvent.keyDown(screen.getByLabelText("输入文本"), { key: "Enter", ctrlKey: true });
+  expect(props.onSubmit).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "清空文本" }));
+  expect(props.onText).toHaveBeenCalledWith("");
+});
+
+test("生成中显示合成占位，已有音频时继续展示旧音频", () => {
+  const props = panelProps();
+  const { rerender } = render(<TtsPanel {...props} generating />);
+  expect(screen.getByText("正在合成朗读音频…")).toBeTruthy();
+  rerender(<TtsPanel {...props} generating audioUrl="blob:previous" />);
+  expect(screen.getByLabelText("试听生成的语音").getAttribute("src")).toBe("blob:previous");
+});

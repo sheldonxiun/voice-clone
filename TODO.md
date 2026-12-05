@@ -1,5 +1,17 @@
 # TODO
 
+## UI 体验优化（2026-12-05 第三轮）
+
+- [x] 全局视觉：统一表面/阴影 token、按钮与焦点过渡、sticky header 与锚点偏移、workspace 背景与侧栏状态，390px 侧栏与配置入口改为流内布局。
+- [x] 工作台外壳：header 声音库入口增加数量徽标（无障碍名仍为「查看声音库」），向面板传入 `onClearFile` 与 `selectedId`。
+- [x] 克隆面板：文件卡 + 移除文件、重置按钮移到步骤标题、创建进度改为三态状态卡，保留全部既有文案与 role。
+- [x] 声音库：搜索与状态筛选、过滤分页、空状态分层、加载骨架、卡片 hover/选中态。
+- [x] 文本转语音：全宽主操作、Ctrl/⌘+Enter 提交、清空文本、字数警示、生成骨架、播放器触控与移动端布局。
+- [x] 测试与验收：156 项测试、typecheck、生产构建与 Edge 模拟上游 E2E 全部通过；已检查 1680×1000 与 390×844 截图，确认 sticky 锚点、搜索筛选、文件卡与移动播放器布局。
+- [x] 同步 DESIGN.md 与 AGENTS/CLAUDE。
+
+验证：`npm test` 12 个文件、156 项；`npm run typecheck`、`npm run build` 通过；`node scripts/voices-e2e.mjs` 覆盖创建、训练、搜索/筛选、合成播放下载、删除与双视口宽度。截图使用临时数据库与本地模拟上游，未访问真实 Fish API 或用户数据库。
+
 ## 渲染与页面恢复优化（2026-12-05 第二轮）
 
 - [x] 技能安装到 CodeBuddy 个人技能目录（`~/.codebuddy/skills`）：Sentry code-review、Vercel vercel-react-best-practices。

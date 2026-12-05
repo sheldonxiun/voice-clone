@@ -1,7 +1,7 @@
 "use client";
 
-import { memo, useRef, useState } from "react";
-import { AudioLines, ChevronDown, Download, Headphones, LoaderCircle, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { memo, useRef, useState, type KeyboardEvent } from "react";
+import { AudioLines, ChevronDown, Download, Headphones, LoaderCircle, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
 import type { Voice } from "@/lib/types";
 import styles from "./tts-panel.module.css";
 
@@ -147,6 +147,13 @@ export function TtsPanel({
   const ready = voices.filter((voice) => voice.state === "trained");
   const hasSelection = ready.some((voice) => voice.id === selectedId);
   const canSubmit = hasSelection && !!text.trim() && text.length <= TEXT_LIMIT && !generating && !busy;
+  const counterWarning = text.length > TEXT_LIMIT * 0.9;
+
+  function handleTextKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (canSubmit) onSubmit();
+  }
 
   return (
     <div className={styles.layout}>
@@ -164,7 +171,7 @@ export function TtsPanel({
             </select>
             <ChevronDown size={16} aria-hidden="true" />
           </div>
-          <Feedback message={voiceStatus} />
+          <Feedback message={voiceStatus?.error || ready.length === 0 ? voiceStatus : null} />
           {!listing && ready.length === 0 && (
             <div className={styles.noVoices}>
               <p>{voiceStatus?.error ? "可前往声音库重新加载。" : voices.length ? "暂无已就绪的声音，可在声音库查看模型状态。" : "先克隆一个声音，训练完成后即可合成。"}</p>
@@ -177,13 +184,20 @@ export function TtsPanel({
         <div className={styles.field}>
           <div className={styles.fieldHeader}>
             <label htmlFor="speech-text">输入文本</label>
-            <span id="speech-length" className={styles.counter}>{text.length}/{TEXT_LIMIT}</span>
+            <div className={styles.textMeta}>
+              <span id="speech-length" className={counterWarning ? `${styles.counter} ${styles.counterWarning}` : styles.counter}>{text.length}/{TEXT_LIMIT}</span>
+              <button type="button" className={styles.clearText} disabled={!text || generating} onClick={() => onText("")}>
+                <X size={12} aria-hidden="true" /> 清空文本
+              </button>
+            </div>
           </div>
           <textarea id="speech-text" value={text} onChange={(event) => onText(event.target.value)}
-            maxLength={TEXT_LIMIT} rows={8} disabled={generating} aria-describedby="speech-length"
+            onKeyDown={handleTextKeyDown} maxLength={TEXT_LIMIT} rows={8} disabled={generating}
+            aria-describedby="speech-length" aria-keyshortcuts="Control+Enter Meta+Enter"
             placeholder="输入想让这个声音朗读的文字…" />
+          <p className={styles.shortcut}>按 <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd> 快速生成</p>
         </div>
-        <button type="submit" className="primary-button" disabled={!canSubmit}>
+        <button type="submit" className={`primary-button ${styles.generate}`} disabled={!canSubmit}>
           {generating ? <LoaderCircle size={17} className={styles.spinner} aria-hidden="true" /> : <AudioLines size={17} aria-hidden="true" />}
           {generating ? "正在生成…" : "生成语音"}
         </button>
@@ -192,10 +206,17 @@ export function TtsPanel({
 
       <section className={`panel ${styles.output}`} aria-labelledby="speech-result">
         <h2 id="speech-result"><span className={styles.icon}><Headphones size={17} aria-hidden="true" /></span>生成的语音</h2>
-        {audioUrl ? <AudioResult key={audioUrl} url={audioUrl} /> : (
+        {audioUrl ? <AudioResult key={audioUrl} url={audioUrl} /> : generating ? (
+          <div className={styles.generating}>
+            <div className={styles.wave} aria-hidden="true">
+              <span /><span /><span /><span /><span /><span /><span />
+            </div>
+            <p role="status">正在合成朗读音频…</p>
+          </div>
+        ) : (
           <div className={styles.empty}>
             <Volume2 size={26} aria-hidden="true" />
-            <p>{generating ? "正在合成朗读音频…" : "生成后可在这里试听并下载 MP3。"}</p>
+            <p>生成后可在这里试听并下载 MP3。</p>
           </div>
         )}
       </section>

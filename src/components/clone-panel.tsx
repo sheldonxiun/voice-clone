@@ -1,7 +1,20 @@
 ﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CloudUpload, FileAudio, HardDrive, Plus, ShieldCheck, Timer, UserRound } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleAlert,
+  CloudUpload,
+  FileAudio,
+  HardDrive,
+  LoaderCircle,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Timer,
+  UserRound,
+  X,
+} from "lucide-react";
 import type { Voice, VoiceState } from "@/lib/types";
 import { VOICE_NAME_MAX_LENGTH } from "@/lib/voice-name";
 import styles from "./clone-panel.module.css";
@@ -16,6 +29,7 @@ interface ClonePanelProps {
   fileDuration: number | null;
   onFiles: (files: File[]) => void;
   onReset: () => void;
+  onClearFile: () => void;
   onSubmit: () => void;
   cloning: boolean;
   busy: boolean;
@@ -48,6 +62,9 @@ export function ClonePanel(props: ClonePanelProps) {
   const progress = useRef<HTMLDivElement>(null);
   const submitted = useRef(false);
   const showProgress = cloning || Boolean(createdVoice || creationError);
+  const failed = Boolean(creationError) || createdVoice?.state === "failed";
+  const succeeded = createdVoice?.state === "trained";
+  const tone = failed ? "error" : succeeded ? "success" : "active";
   useEffect(() => {
     if (submitted.current && showProgress) {
       progress.current?.scrollIntoView?.({ block: "nearest" });
@@ -69,7 +86,7 @@ export function ClonePanel(props: ClonePanelProps) {
           <div className={styles.content}>
             <h2>准备参考音频</h2>
             <p className={styles.description}>每次选择一个 MP3 或 WAV 文件，时长 30–90 秒，大小不超过 50 MiB。</p>
-            <label className={styles.dropzone} data-dragging={dragging}
+            <label className={styles.dropzone} data-dragging={dragging} data-has-file={file ? "true" : undefined}
               onDragOver={event => { event.preventDefault(); if (!disabled) setDragging(true); }}
               onDragLeave={() => setDragging(false)}
               onDrop={event => {
@@ -83,7 +100,10 @@ export function ClonePanel(props: ClonePanelProps) {
                   event.currentTarget.value = "";
                   if (files.length) props.onFiles(files);
                 }} />
-              <span className={styles.uploadIcon}><CloudUpload size={20} aria-hidden="true" /></span>
+              <span className={styles.uploadIcon} data-filled={file ? "true" : undefined}>
+                {file ? <FileAudio size={20} aria-hidden="true" /> : <CloudUpload size={20} aria-hidden="true" />}
+              </span>
+              {file && <span className={styles.fileReady}><CheckCircle2 size={13} aria-hidden="true" /> 已选择</span>}
               <strong>{file ? file.name : "拖拽音频到这里，或点击选择文件"}</strong>
               <small>{file ? [
                 `${(file.size / (1024 * 1024)).toFixed(2)} MiB`,
@@ -91,21 +111,29 @@ export function ClonePanel(props: ClonePanelProps) {
                 "点击更换",
               ].filter(Boolean).join(" · ") : "仅支持 MP3 / WAV · 每次一个文件"}</small>
             </label>
+            {file && <div className={styles.fileActions}>
+              <span>文件已就绪，确认无误后即可提交创建。</span>
+              <button type="button" className={styles.removeFile} disabled={disabled} onClick={props.onClearFile}>
+                <X size={14} aria-hidden="true" /> 移除文件
+              </button>
+            </div>}
             <Feedback message={props.fileStatus} />
           </div>
         </section>
         <section className={styles.step}>
           <span aria-hidden="true" className={styles.number}>2</span>
           <div className={styles.content}>
-            <h2>命名并创建模型</h2>
+            <div className={styles.stepHead}>
+              <h2>命名并创建模型</h2>
+              <button type="button" className={styles.textButton} disabled={disabled} onClick={props.onReset}>
+                <RotateCcw size={13} aria-hidden="true" /> 重置本次输入
+              </button>
+            </div>
             <p className={styles.description}>名称用于在声音库中识别，会整理多余空白并检查是否重名。</p>
             <label htmlFor="clone-name" className={styles.fieldLabel}>声音名称</label>
-            <div className={styles.inputRow}>
-              <input id="clone-name" placeholder="例如：林知夏 · 温和女声" maxLength={VOICE_NAME_MAX_LENGTH}
-                value={props.name} onChange={event => props.onName(event.target.value)} disabled={disabled}
-                aria-invalid={Boolean(props.nameHint)} aria-describedby="clone-name-hint" />
-              <button type="button" className="secondary-button" disabled={disabled} onClick={props.onReset}>重置本次输入</button>
-            </div>
+            <input id="clone-name" className={styles.nameInput} placeholder="例如：林知夏 · 温和女声" maxLength={VOICE_NAME_MAX_LENGTH}
+              value={props.name} onChange={event => props.onName(event.target.value)} disabled={disabled}
+              aria-invalid={Boolean(props.nameHint)} aria-describedby="clone-name-hint" />
             <div className={styles.hintRow}><span id="clone-name-hint" className={props.nameHint ? styles.error : undefined}>{props.nameHint ?? "1–100 个字符，建议带上音色特征方便区分。"}</span><span>{props.name.length}/{VOICE_NAME_MAX_LENGTH}</span></div>
           </div>
         </section>
@@ -114,14 +142,23 @@ export function ClonePanel(props: ClonePanelProps) {
           <div className={styles.content}>
             <h2>提交并跟进创建结果</h2>
             <p className={styles.description}>提交后需要等待 Fish Audio 分析并训练，可在声音库查看进度。</p>
-            <button type="submit" className="primary-button" disabled={disabled || Boolean(props.nameHint)}><Plus size={16} aria-hidden="true" />{cloning ? "正在提交…" : "提交并在 Fish Audio 创建"}</button>
-            {showProgress && <div ref={progress} className={styles.progress} role="status">
-              <strong>模型创建进度</strong>
-              <p>{cloning ? "正在创建模型…" : creationError ? "创建失败" : createdVoice?.state === "failed" ? "训练失败" : "创建成功"}</p>
+            <button type="submit" className={`primary-button ${styles.submitButton}`} disabled={disabled || Boolean(props.nameHint)}><Plus size={16} aria-hidden="true" />{cloning ? "正在提交…" : "提交并在 Fish Audio 创建"}</button>
+            {showProgress && <div ref={progress} className={styles.progress} data-tone={tone} role="status">
+              <div className={styles.progressHead}>
+                <span className={styles.progressIcon} aria-hidden="true">
+                  {failed ? <CircleAlert size={17} /> : succeeded ? <CheckCircle2 size={17} /> : <LoaderCircle size={17} className={styles.spinner} />}
+                </span>
+                <div>
+                  <strong>模型创建进度</strong>
+                  <p>{cloning ? "正在创建模型…" : creationError ? "创建失败" : createdVoice?.state === "failed" ? "训练失败" : "创建成功"}</p>
+                </div>
+              </div>
               {creationError && <p className={styles.error}>{creationError}</p>}
-              {createdVoice && <p>{createdVoice.state === "trained" ? "模型训练完成！" : `训练状态：${stateNames[createdVoice.state]}`}</p>}
-              {creationError && <button type="button" className="secondary-button" onClick={submit} disabled={disabled}>重试创建</button>}
-              {createdVoice?.state === "trained" && <button type="button" className="secondary-button" onClick={() => props.onUse(createdVoice.id)}>使用此模型</button>}
+              {createdVoice && <p className={styles.progressDetail}>{createdVoice.state === "trained" ? "模型训练完成！" : `训练状态：${stateNames[createdVoice.state]}`}</p>}
+              <div className={styles.progressActions}>
+                {creationError && <button type="button" className="secondary-button" onClick={submit} disabled={disabled}>重试创建</button>}
+                {createdVoice?.state === "trained" && <button type="button" className="secondary-button" onClick={() => props.onUse(createdVoice.id)}>使用此模型</button>}
+              </div>
             </div>}
             {props.cloneStatus?.text !== creationError && (!showProgress || props.cloneStatus?.error) && <Feedback message={props.cloneStatus} />}
           </div>
