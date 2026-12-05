@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mic, Layers, Volume2, ChevronDown, ChevronRight } from "lucide-react";
+import dynamic from "next/dynamic";
+import { Mic, Layers, Volume2, ChevronRight } from "lucide-react";
 import { ClonePanel } from "./clone-panel";
 import { LibraryPanel } from "./library-panel";
-import { TtsPanel } from "./tts-panel";
 
 import {
   audioFormatFromFilename,
@@ -20,6 +21,9 @@ import {
   normalizeVoiceName,
   validateVoiceName,
 } from "@/lib/voice-name";
+
+// 默认工作区是克隆页，文本转语音面板按需加载，避免进入首屏 bundle。
+const TtsPanel = dynamic(() => import("./tts-panel").then((module) => module.TtsPanel));
 
 
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
@@ -44,6 +48,8 @@ interface StatusMessage {
 interface LoadOptions {
   restart?: boolean;
   preferredId?: string;
+  /** 后台刷新不展示加载态，保持列表按钮可点。 */
+  silent?: boolean;
 }
 
 function isPending(state: VoiceState): boolean {
@@ -130,11 +136,11 @@ function chooseVoiceId(voices: Voice[], currentId: string, preferredId: string |
     ?? trained.find((voice) => voice.id === currentId)?.id ?? trained[0]?.id ?? "";
 }
 
-export function VoiceStudio() {
-  const [voices, setVoices] = useState<Voice[]>([]);
+export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] }) {
+  const [voices, setVoices] = useState<Voice[]>(initialVoices);
   const [workspace, setWorkspace] = useState<Workspace>("clone");
   const [createdId, setCreatedId] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(() => chooseVoiceId(initialVoices, "", null));
   const [name, setName] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [fileDuration, setFileDuration] = useState<number | null>(null);
@@ -199,7 +205,7 @@ export function VoiceStudio() {
   }, []);
 
   const loadVoices = useCallback(
-    async ({ restart = false, preferredId }: LoadOptions = {}) => {
+    async ({ restart = false, preferredId, silent = false }: LoadOptions = {}) => {
       if (!mountedRef.current || cloningRef.current || deletingRef.current) return;
       stopPolling();
       if (restart) pollAttemptsRef.current = 0;
@@ -209,7 +215,7 @@ export function VoiceStudio() {
       const controller = new AbortController();
       listControllerRef.current = controller;
       const requestId = ++listRequestRef.current;
-      setListing(true);
+      if (!silent) setListing(true);
 
       let timedOut = false;
       const timer = setTimeout(() => {
@@ -267,7 +273,7 @@ export function VoiceStudio() {
             pollTimerRef.current = setTimeout(() => {
               pollTimerRef.current = null;
               pollAttemptsRef.current += 1;
-              void loadVoices();
+              void loadVoices({ silent: true });
             }, POLL_INTERVAL_MS);
           }
         }
@@ -282,13 +288,14 @@ export function VoiceStudio() {
     pollTimerRef.current = setTimeout(() => {
       pollTimerRef.current = null;
       pollAttemptsRef.current += 1;
-      void loadVoices();
+      void loadVoices({ silent: true });
     }, POLL_INTERVAL_MS);
   }, [loadVoices, stopPolling]);
 
   useEffect(() => {
     mountedRef.current = true;
-    void loadVoices({ restart: true });
+    // 首屏已由服务端带出声音时，后台静默刷新，不阻塞列表与按钮。
+    void loadVoices({ restart: true, silent: initialVoices.length > 0 });
     return () => {
       mountedRef.current = false;
       stopPolling();

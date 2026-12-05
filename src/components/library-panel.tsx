@@ -18,8 +18,14 @@ import {
   X,
 } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { memo, useState } from "react";
+import dynamic from "next/dynamic";
+import { AudioLines, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, Clock3, Layers, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { Voice, VoiceState } from "@/lib/types";
 import styles from "./library-panel.module.css";
+
+// 确认弹窗依赖 Radix，只在实际删除时加载，避免进入首屏 bundle。
+const DeleteVoiceDialog = dynamic(() => import("./delete-voice-dialog").then((module) => module.DeleteVoiceDialog));
 
 interface LibraryPanelProps {
   voices: Voice[];
@@ -55,6 +61,8 @@ function matchesFilter(voice: Voice, filter: FilterKey): boolean {
 
 export const LibraryPanel = memo(function LibraryPanel({ voices, listing, busy, voiceStatus, selectedId, onRefresh, onUse, onDelete, onClone }: LibraryPanelProps) {
   const [page, setPage] = useState(0);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
+  const pages = Math.ceil(voices.length / pageSize);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
   const filtered = useMemo(() => {
@@ -138,6 +146,8 @@ export const LibraryPanel = memo(function LibraryPanel({ voices, listing, busy, 
                 {Number.isFinite(timestamp) && <time dateTime={voice.createdAt}><CalendarDays size={13} aria-hidden="true" />创建于 {dateFormat.format(timestamp)}</time>}
                 <div className={styles.actions}>
                   {voice.state === "trained" && <button type="button" className="secondary-button" disabled={busy} onClick={() => onUse(voice.id)}>用于文本转语音</button>}
+                  <button type="button" className={styles.delete} disabled={busy} aria-label={`删除模型 ${voice.name}`}
+                    onClick={() => setPendingDelete({ id: voice.id, name: voice.name })}><Trash2 size={16} aria-hidden="true" /></button>
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <button type="button" className={styles.delete} disabled={busy} aria-label={`删除模型 ${voice.name}`} title={`删除模型 ${voice.name}`}><Trash2 size={16} aria-hidden="true" /></button>
@@ -164,6 +174,9 @@ export const LibraryPanel = memo(function LibraryPanel({ voices, listing, busy, 
         <span aria-live="polite">第 {currentPage + 1} / {pages} 页</span>
         <button type="button" className="secondary-button" disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)} aria-label="下一页"><ChevronRight size={16} /></button>
       </nav>}
+      {pendingDelete && <DeleteVoiceDialog open voiceName={pendingDelete.name} busy={busy}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        onConfirm={() => { const target = pendingDelete; setPendingDelete(null); onDelete(target.id); }} />}
     </section>
   );
 });

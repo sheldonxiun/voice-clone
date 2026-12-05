@@ -12,6 +12,13 @@
 
 验证：`npm test` 12 个文件、156 项；`npm run typecheck`、`npm run build` 通过；`node scripts/voices-e2e.mjs` 覆盖创建、训练、搜索/筛选、合成播放下载、删除与双视口宽度。截图使用临时数据库与本地模拟上游，未访问真实 Fish API 或用户数据库。
 
+## 前端打开速度优化（2026-12-05）
+
+- [x] 首页改为动态渲染，请求时服务端读取 SQLite 并作为 `initialVoices` 传给 VoiceStudio；首屏 HTML 直接包含声音库与 TTS 可选项，挂载刷新和训练轮询静默进行。
+- [x] 文本转语音面板与删除确认弹窗改为 `next/dynamic` 按需加载，首屏脚本传输从 168 KB 降到 144 KB。
+- [x] 新增服务端初始声音渲染与静默刷新的回归测试；`npm run typecheck`、152 项测试、生产构建与 Edge 模拟上游 E2E 通过。
+- [x] 前后各三次实测：声音名称可见约 5.3 秒 → 0.4 秒；`ScriptDuration` 中位数约 57 ms → 43 ms；FCP 中位数 636 ms → 596 ms。
+
 ## 渲染与页面恢复优化（2026-12-05 第二轮）
 
 - [x] 技能安装到 CodeBuddy 个人技能目录（`~/.codebuddy/skills`）：Sentry code-review、Vercel vercel-react-best-practices。

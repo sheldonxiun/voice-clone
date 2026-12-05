@@ -48,7 +48,7 @@ TODO.md                           # 任务清单；开工前写入，验证后�
 
 ## 架构要点
 
-- API route handler 全部 `runtime = "nodejs"`、`dynamic = "force-dynamic"`；SQLite 同步访问，单实例运行。
+- API route handler 全部 `runtime = "nodejs"`、`dynamic = "force-dynamic"`；首页同样动态渲染，请求时服务端读取 SQLite 作为初始声音列表。SQLite 同步访问，单实例运行。
 - `VoiceStore`：WAL、`list/get/insert/update/delete`；`update` 只更新已存在记录，绝不追加；默认 `DATA_DIR/voices.db`。
 - `FishClient`：undici、可选 ProxyAgent；multipart 必须使用 undici 的 `FormData`（混用全局 FormData 会退化为 text/plain、上游 415/502）；`next.config.mjs` 的 `serverExternalPackages` 必须保留 `undici`；克隆/合成不重试；克隆 502/504 提示结果不确定；5 秒状态查询超时；MP3 MIME/帧头校验。
 - `GET /api/voices`：仅刷新 created/training；模块级 Set single-flight（预算耗尽后下轮从首个未处理模型继续）；每声音 5 秒超时、整次 8 秒预算、剩余 <250ms 停止；失败汇总 warning；最后重读数据库。
@@ -58,6 +58,7 @@ TODO.md                           # 任务清单；开工前写入，验证后�
 - `assertLocalHost` / `assertLocalWrite`：Host 限本机；写请求 Origin 必须与 scheme+Host 同源；GET 列表也校验 Host。
 - `next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy。
 - UI：VoiceStudio 将声音库展示在克隆模块下方，侧栏提供克隆声音和文本转语音入口，查看声音库按钮滚动定位到模型区域；文本转语音保留独立工作区，共享声音列表、草稿、请求与音频 URL。克隆页支持拖放、文件移除、进度反馈和失败重试；声音库支持名称搜索、状态筛选、分页、加载骨架、选中高亮、删除确认并选中就绪声音用于合成。桌面端主区标题栏吸顶并适配锚点偏移。列表超时 30 秒，克隆及合成超时 200 秒，待训练状态每 3 秒轮询最多 20 次。合成失败保留旧音频，替换或 pagehide 时释放 URL。pagehide 中止在途请求；bfcache 恢复时清除忙状态、提示结果不确定并重新加载。TTS 下拉与声音库同样按创建时间倒序。
+- UI：首页服务端带出初始声音列表；挂载刷新与训练轮询静默，手动刷新才显示加载态；文本转语音面板与删除弹窗用 `next/dynamic` 按需加载。VoiceStudio 将声音库展示在克隆模块下方，侧栏提供克隆声音和文本转语音入口，查看声音库按钮滚动定位到模型区域；文本转语音保留独立工作区，共享声音列表、草稿、请求与音频 URL。克隆页支持拖放、进度反馈和失败重试；声音库支持分页、删除确认并选中就绪声音用于合成。列表超时 30 秒，克隆及合成超时 200 秒，待训练状态每 3 秒轮询最多 20 次。合成失败保留旧音频，替换或 pagehide 时释放 URL。pagehide 中止在途请求；bfcache 恢复时清除忙状态、提示结果不确定并重新加载。TTS 下拉与声音库同样按创建时间倒序。
 
 ## 测试
 

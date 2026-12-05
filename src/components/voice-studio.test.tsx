@@ -124,6 +124,17 @@ describe("VoiceStudio", () => {
     expect(calls).toContainEqual({ url: "/api/voices", method: "GET" });
   });
 
+  it("服务端初始声音直接渲染且刷新按钮保持可点", async () => {
+    fetchHandler = () => new Promise<Response>(() => {});
+    render(<VoiceStudio initialVoices={[{ id: "seed", name: "首屏声音", state: "trained" }]} />);
+
+    expect(screen.getByRole("heading", { level: 3, name: "首屏声音" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "刷新声音" }) as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "文本转语音" }));
+    expect(((await screen.findByLabelText("选择声音")) as HTMLSelectElement).value).toBe("seed");
+  });
+
   it("声音库位于克隆模块下方，导航仅定位且保留表单", async () => {
     render(<VoiceStudio />);
     const user = userEvent.setup();
@@ -376,10 +387,11 @@ test("刷新警告保留模型，删除失败后仍能选中该模型用于合�
   await user.click(screen.getByRole("button", { name: "查看声音库" }));
   expect(await screen.findAllByText(/状态刷新失败/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "删除模型 保留模型" }));
+  await screen.findByRole("alertdialog");
   await user.click(screen.getByRole("button", { name: "确认删除" }));
   expect(await screen.findAllByText("上游删除失败")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "用于文本转语音" }));
-  expect((screen.getByLabelText("选择声音") as HTMLSelectElement).value).toBe("keep");
+  expect(((await screen.findByLabelText("选择声音")) as HTMLSelectElement).value).toBe("keep");
 });
 
 test("克隆请求超时提示核查结果，保留输入且不自动重试", async () => {
@@ -419,6 +431,7 @@ test.each([204, 502])("删除返回 %i 后仍继续刷新其他训练中模型",
   const user = userEvent.setup();
   await screen.findByRole("heading", { name: "待删模型" });
   await user.click(screen.getByRole("button", { name: "删除模型 待删模型" }));
+  await screen.findByRole("alertdialog");
   vi.useFakeTimers();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "确认删除" })); });
   expect(screen.getByText(status === 204 ? "模型已删除（本地与 Fish Audio）。" : "上游删除失败")).toBeTruthy();
@@ -436,6 +449,7 @@ test("删除请求超时后保留记录、恢复操作且不自动重试删除",
   const user = userEvent.setup();
   await screen.findByRole("heading", { name: "测试声音" });
   await user.click(screen.getByRole("button", { name: "删除模型 测试声音" }));
+  await screen.findByRole("alertdialog");
   vi.useFakeTimers();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "确认删除" })); });
   await act(async () => { await vi.advanceTimersByTimeAsync(200_000); });
@@ -512,6 +526,7 @@ test("声音按创建时间倒序排列，同时间及无效日期保留最新�
     "同日后创建", "同日先创建", "早期模型", "无效日期", "缺少日期",
   ]);
   fireEvent.click(screen.getByRole("button", { name: "文本转语音" }));
+  await screen.findByRole("combobox", { name: "选择声音" });
   expect(screen.getAllByRole("option").map(option => option.textContent)).toEqual([
     "请选择已就绪的声音", "同日后创建", "同日先创建", "早期模型", "无效日期", "缺少日期",
   ]);
@@ -546,6 +561,7 @@ test("从 bfcache 恢复时清除被中止的请求状态并重新加载声音",
   await act(async () => { render(<VoiceStudio />); });
 
   fireEvent.click(screen.getByRole("button", { name: "文本转语音" }));
+  await act(async () => {});
   fireEvent.change(screen.getByLabelText("输入文本"), { target: { value: "你好" } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "生成语音" })); });
   expect(screen.getByRole("button", { name: /正在生成/ })).toBeTruthy();
