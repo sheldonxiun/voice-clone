@@ -1,34 +1,65 @@
 # 声音克隆与文本转语音
 
-本机个人使用的语音工具：上传一段 30–90 秒的 MP3/WAV 参考音频，在 Fish Audio 创建私有声音，之后选择声音、输入文字生成 MP3。应用只监听本机，不提供登录、多用户、任务队列或生成历史。
+本机个人使用的语音工作台，只做两件事：
 
-使用 **Next.js 16 + React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui + SQLite**。
+1. **声音克隆** —— 上传 30–90 秒的 MP3/WAV 参考音频，生成私有声音模型。
+2. **文本转语音** —— 选择一个私有声音模型，输入文字生成语音，可在线播放和下载。
+
+服务只监听 `127.0.0.1:3000`，不提供登录、多用户、任务队列或生成历史；Fish Audio 只在服务端调用，`FISH_API_KEY` 不进入浏览器，克隆与合成失败不自动重试。
+
+技术栈：**Next.js 16 App Router + React 19 + TypeScript strict + Tailwind CSS v4 + shadcn/ui + SQLite**。
+
+## 主要功能
+
+**克隆声音**
+
+- 拖放或选择单个 MP3/WAV；前端预检格式、大小与时长，接入后再次校验扩展名与实际音频格式一致。
+- 名称 1–100 字符，自动去除首尾与连续空白；与已有模型同名（忽略大小写与全角差异）时直接提示，不发起请求。
+- 创建过程展示进度状态卡；失败保留名称与音频便于重试；上游 502/504 提示结果不确定，先核对再克隆。
+
+**声音库**
+
+- 卡片展示名称、状态与创建时间，按创建时间倒序；每页 6 个。
+- 支持名称搜索与「全部 / 可用 / 进行中 / 失败」筛选，筛选变化回到第一页；加载中显示骨架，空结果可一键清除筛选。
+- 未就绪声音每 3 秒轮询，最多 20 次，也可手动刷新；删除前明确提示会同时删除本地记录与上游模型且不可恢复。
+
+**文本转语音**
+
+- 只有 `trained` 声音可合成，文本 1–5,000 字符，支持 Ctrl/⌘ + Enter 提交。
+- 生成结果用 Blob URL 播放与下载；播放器支持播放暂停、键盘调整进度、静音、音量与 MP3 下载。
+- 合成失败保留上一段音频；替换或用页面离开时释放旧 URL。
+
+**界面与加载**
+
+- 深色暖灰 + 橙色主操作，桌面端主区标题栏吸顶并适配锚点偏移，390px 窄屏改为流式布局。
+- 首页服务端读取 SQLite 直接输出声音库与合成下拉；首屏之后的刷新与训练轮询静默进行。
+- 文本转语音面板与删除确认弹窗按需加载，Radix 与 TTS 代码不进入首屏包。
 
 ## 技术栈
 
-- Next.js 16 App Router、React 19、TypeScript strict
-- Tailwind CSS v4、shadcn/ui（Radix primitives）
-- SQLite：Node.js 内置 `node:sqlite`，无需额外数据库服务
-- Fish Audio HTTP API（服务端调用，API Key 不进入浏览器）
-- Vitest + Testing Library
+| 层 | 选型 |
+| --- | --- |
+| 框架 | Next.js 16 App Router、React 19、TypeScript strict |
+| 样式 | Tailwind CSS v4（无 `tailwind.config`，主题 token 在 `src/app/globals.css`）、shadcn/ui、CSS Module |
+| 数据 | `node:sqlite` 的 `DatabaseSync`，WAL + busy_timeout，默认 `data/voices.db` |
+| 上游 | Fish Audio HTTP API，`undici` + 可选 `ProxyAgent` |
+| 测试 | Vitest + Testing Library；E2E 用 `playwright-core` 驱动本机 Edge |
 
-需要 Node.js 24+（`node:sqlite`）和可访问 Fish Audio 的网络。
+需要 Node.js 24+（`node:sqlite`）与可访问 Fish Audio 的网络。项目没有 ESLint/Prettier 脚本。
 
 ## 快速开始
 
-```powershell
-cd C:\Users\Offset\Documents\Ai_PROJ\voice-clone
+```bash
 npm install
-
-Copy-Item .env.example .env
-notepad .env   # 填写 FISH_API_KEY
+cp .env.example .env      # PowerShell: Copy-Item .env.example .env
+# 编辑 .env，填写 FISH_API_KEY
 
 npm run dev
 ```
 
-浏览器打开 `http://127.0.0.1:3000`。停止服务按 `Ctrl+C`。
+打开 <http://127.0.0.1:3000>，`Ctrl+C` 停止服务。
 
-如需代理，在 `.env` 设置：
+需要代理时只改 `.env`，应用不会隐式使用系统代理：
 
 ```dotenv
 FISH_PROXY=http://127.0.0.1:7897
@@ -39,84 +70,74 @@ FISH_PROXY=http://127.0.0.1:7897
 | 命令 | 用途 |
 | --- | --- |
 | `npm run dev` | 开发服务器，固定 `127.0.0.1:3000` |
-| `npm run build` | 生产构建 |
-| `npm run start` | 启动生产构建，固定 `127.0.0.1:3000` |
+| `npm run build` / `npm run start` | 生产构建与启动，同样只监听本机 |
 | `npm run typecheck` | TypeScript 检查 |
 | `npm test` | 运行全部 Vitest 测试 |
-| `node scripts/voices-e2e.mjs` | 先构建，再使用 Edge、本地模拟上游与临时数据库验收完整流程 |
 | `npm run test:watch` | 监听模式 |
+| `npx vitest run src/lib/fish.test.ts` | 只跑单个文件 |
+| `node scripts/voices-e2e.mjs` | 先构建，再用 Edge 跑完整流程（默认本地模拟上游 + 临时数据库 + 测试音频） |
 
-单个测试文件：
-
-```powershell
-npx vitest run src/lib/fish.test.ts
-```
+E2E 默认不访问真实 Fish；只有显式传入音频路径（`node scripts/voices-e2e.mjs ./x.wav`）才会真实上传，会消耗账号额度。
 
 ## 配置
 
-配置从根目录 `.env`（或 `.env.local`）读取；系统环境变量优先。
+配置从根目录 `.env`（或 `.env.local`）读取，系统环境变量优先。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `FISH_API_KEY` | 空 | 必填，仅服务端读取；缺失时接口返回 503 |
-| `FISH_MODEL` | `s2.1-pro-free` | 必须在 `src/lib/config.ts` 的白名单内 |
-| `FISH_PROXY` | 空 | 可选 HTTP/HTTPS 代理；只影响 Fish 请求 |
-| `FISH_API_BASE_URL` | `https://api.fish.audio` | 上游地址，通常不需要修改 |
-| `DATA_DIR` | `./data` | SQLite 数据库所在目录；相对路径按项目根解析 |
+| `FISH_MODEL` | `s2.1-pro-free` | 白名单：`s1`、`s2-pro`、`s2.1-pro`、`s2.1-pro-free`、`drama-3`、`s3-pro`（见 `src/lib/config.ts`） |
+| `FISH_PROXY` | 空 | 可选 HTTP/HTTPS 代理，只影响 Fish 请求 |
+| `FISH_API_BASE_URL` | `https://api.fish.audio` | 上游地址，通常不需要改 |
+| `DATA_DIR` | `./data` | SQLite 目录，相对路径按项目根解析 |
 
-真实 `.env`、`data/` 和音频文件均已加入 `.gitignore`。
-
-## 功能
-
-1. 输入名称、选择单个 MP3/WAV 音频（时长 30–90 秒，最大 50 MiB）创建私有声音。名称限 1–100 字符，会去除首尾与连续空白；与已有模型同名（忽略大小写、全角差异）时前后端都会提示修改。
-2. 未就绪声音每 3 秒自动刷新，最多 20 次；可手动刷新。
-3. 只有 `trained` 声音可以合成；文本限制 1–5,000 字符。
-4. 生成后使用 Blob URL 播放和下载 MP3；新结果替换旧结果并释放旧 URL。
-5. “删除模型”会同时删除本地 SQLite 记录和 Fish Audio 上的私有声音；上游已不存在时仍可清理本地记录，删除前会明确确认且不可恢复。
-6. 侧栏提供“克隆声音 / 文本转语音”两个工作区，切换时保留输入草稿与生成结果。克隆页按准备参考音频、命名模型、提交创建三个步骤展示；右侧为音频要求，下方为“我的模型”声音库，“查看声音库”按钮滚动定位到列表。
-7. 提交后在表单内展示“模型创建进度”；失败保留名称与音频，创建结果不确定时先核对 Fish Audio，避免重复克隆。模型卡片展示名称、状态和创建时间，支持分页、删除和“用于文本转语音”。
-8. 播放器支持播放暂停、键盘调整进度、静音、音量与 MP3 下载；合成失败保留旧音频。删除请求有 200 秒超时，删除完成或失败后继续轮询其他训练中的模型。
-9. 首屏由服务端读取 SQLite 直接渲染声音库与合成下拉；后台刷新静默进行，文本转语音与删除确认弹窗按需加载，减少打开等待。
+真实 `.env`、`data/`、音频文件与构建产物均已加入 `.gitignore`。
 
 ## 接口
 
-| 方法 | 路径 | 说明 |
+| 方法 | 路径 | 要点 |
 | --- | --- | --- |
-| `POST` | `/api/voices` | multipart `name` + 单个 `audio`（MP3/WAV，30–90 秒）；成功 201 返回含 `createdAt` 的 Voice，同名 409 |
-| `GET` | `/api/voices` | 返回 `{voices, warning}`（含 `createdAt`），刷新未就绪声音 |
-| `DELETE` | `/api/voices/[id]` | 删除 Fish Audio 模型与本地记录；上游 404 视为已删除；成功 204 |
-| `POST` | `/api/tts` | JSON `{voice_id, text}`，请求体最大 64 KiB（超限 413），文本限 5,000 字符；返回 `audio/mpeg` |
+| `POST` | `/api/voices` | multipart `name` + 单个 `audio`；MP3/WAV、30–90 秒、≤50 MiB；成功 201 返回含 `createdAt` 的 Voice，同名 409，校验失败 422，超限 413 |
+| `GET` | `/api/voices` | 返回 `{voices, warning}`，顺带刷新 `created`/`training` 声音；no-store |
+| `DELETE` | `/api/voices/[id]` | 先删上游再删本地；上游 404 视为已删除；成功 204，本地不存在 404 |
+| `POST` | `/api/tts` | JSON `{voice_id, text}`；请求体上限 64 KiB、文本 5,000 字符；不存在 404、未就绪 409、参数非法 422；返回 `audio/mpeg` |
 
-错误统一返回 `{"detail":"中文提示"}`；克隆和合成不会自动重试，避免重复创建或计费。
+错误统一为 `{"detail":"中文提示"}`；不把请求体、密钥或上游响应体写进错误信息与日志。
 
-## 数据与安全
+## 实现要点
 
-- 声音记录保存在 `data/voices.db`（SQLite，WAL）；上传音频不归档。
-- 数据库写入使用“只更新已存在记录”的语义，刷新不会复活已删除记录。
-- 刷新按声音 single-flight，5 秒上游超时；单个失败降级为 `warning`。
-- 写接口校验 Origin 与 Host 同源；`GET /api/voices` 也校验本机 Host；`next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy。
-- 服务固定监听本机，不以多进程方式运行；SQLite 连接和单例按进程使用。
-- TTS 在 JSON 解析前按声明长度预检并按实际字节限制请求体，超限立即取消流；不会将请求内容写入错误信息。
-- 参考音频的时长读取由文件选择、提交和失败重试共享，仅保留当前文件与解析结果；声音排序仅在列表变化时重新计算。
-- 首页动态渲染并在服务端读取 SQLite 作为初始列表；后台刷新静默进行，文本转语音与删除弹窗按需加载（2026-12-05 实测声音可见约 5.3 秒 → 0.4 秒，首屏脚本 168 KB → 144 KB）。
-
-## 验证记录
-
-- 当前检查与验证结果见 `TODO.md` 文首。以下为历史验收记录，日期以各条为准。
-- 参考音频限制：本地生产服务实测 29/91 秒、M4A、伪装 MP3、多文件均返回 422，未调用 Fish Audio（2026-12-03）。
-- 真实创建：修复 multipart 编码后，从本地接口创建模型返回 201，GET 列表可见，测试用模型已从本地和 Fish Audio 删除（2026-12-03）。
-- 真实删除：本地 DELETE 返回 204 后上游模型查询为 404；同名模型可再次创建并再次删除（2026-12-03）。
-- `npm run typecheck`、`npm run build`、`npm run dev` 均通过。
-- 前端列表请求有 30 秒超时；上传按实际接收字节限制为 51 MiB；刷新总预算 8 秒；生产 CSP 不再允许 `unsafe-eval` 或任意 WebSocket。
-- 真实 Fish Audio：使用已有 `trained` 声音合成成功（MP3、44.1 kHz、约 3.3 秒）；Edge 连接 Next 页面完成播放与下载，CSP/Origin 正常。
-- 历史克隆排查：曾遇到瞬时 502；修复 multipart 编码后已于 2026-12-03 验证创建与删除。更早的通用错误提示不足以还原具体失败原因，再次出现时应先核对 Fish Audio 并查看安全的详细错误，避免重复创建。
+- **运行模型**：所有 route handler 与首页均为 `runtime = "nodejs"`、`dynamic = "force-dynamic"`；首页请求时读 SQLite 并作为 `initialVoices` 交给 VoiceStudio。
+- **数据层**：`VoiceStore` 提供 `list/get/insert/update/delete`；`update` 只更新已存在记录并返回布尔值，刷新不会复活已删除项。
+- **Fish 客户端**：multipart 必须使用 `undici` 导出的 `FormData`（与全局 FormData 混用会退化为 `text/plain`，上游返回 415/502），因此 `next.config.mjs` 的 `serverExternalPackages` 必须保留 `undici`。
+- **状态刷新**：模块级 `Set` 做 single-flight；单个声音 5 秒超时、整次刷新 8 秒预算，剩余不足 250ms 停止并追加 `warning`；单个失败只降级为提示，最后重读数据库再返回。
+- **上传限制**：`Content-Length` 预检后仍按实际累计字节限制请求体（51 MiB），超限立即取消流；时长由 WAV 的 data/byteRate 或 MP3 的 Xing/VBRI/逐帧累计解析。
+- **本机防护**：`assertLocalHost` 校验 Host 属于 `127.0.0.1`/`localhost`/`::1`；`assertLocalWrite` 额外要求 Origin 与 scheme+Host 同源（无 Origin 的 curl 允许）；`next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy，生产环境不允许 `unsafe-eval`。
+- **前端**：列表请求 30 秒超时，克隆/合成/删除 200 秒超时；`pagehide` 中止在途请求，从 bfcache 恢复时清除忙状态、提示结果不确定并重新加载列表。
 
 ## 目录
 
+```text
+src/app/                 App Router 页面、layout、全局样式与 API route handlers
+src/app/api/voices/      GET/POST 声音；[id] DELETE
+src/app/api/tts/         POST 合成
+src/components/          voice-studio.tsx 状态容器 + clone/library/tts 面板（各配 *.module.css）
+src/components/ui/       仅 button 与 alert-dialog
+src/lib/                 config、fish、db、audio-duration、body-limit、voice-name、errors、request-guard、types
+scripts/voices-e2e.mjs   Edge + 本地模拟上游的端到端验收
+data/                    voices.db（含 -wal/-shm，不提交）
+docs/fish-audio/         Fish Audio 官方文档摘录，改上游请求前先查
+DESIGN.md                配色、布局、交互与验收口径
+TODO.md                  任务清单与最近验证记录
+AGENTS.md / CLAUDE.md    仓库协作说明
 ```
-src/app/             App Router 页面与 API route handlers
-src/components/      VoiceStudio 与 shadcn/ui 组件
-src/lib/             配置、Fish 客户端、SQLite、请求防护、类型
-data/                SQLite 数据库（不提交）
-docs/fish-audio/     Fish Audio 官方文档汇总
-```
+
+## 测试与验收
+
+- `npm test` 覆盖数据层 CRUD、名称规范化与查重、MP3/WAV 时长解析、Fish multipart 编码与错误映射、各接口状态码与字节上限、single-flight 刷新、Origin/Host 校验以及主要 UI 交互。
+- `npm run typecheck` 与 `npm run build` 是提交前的最低验证；行为变更需同步更新测试。
+- `node scripts/voices-e2e.mjs` 用本机 Edge 走完创建、训练、搜索筛选、合成、播放/下载、删除，并检查桌面与 390px 布局。
+- 最近的验证结果与历史记录见 `TODO.md` 文首。
+
+## 不做的事
+
+不做登录与多用户、生成历史、批量任务、音频归档、跨设备访问，也不在克隆或合成失败后自动重试。参考音频只用于当次上传，不长期保存；未经确认不要处理、切片或删除根目录的音频素材。
