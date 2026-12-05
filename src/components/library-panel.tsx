@@ -17,10 +17,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { memo, useState } from "react";
 import dynamic from "next/dynamic";
-import { AudioLines, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, Clock3, Layers, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { Voice, VoiceState } from "@/lib/types";
 import styles from "./library-panel.module.css";
 
@@ -62,7 +59,6 @@ function matchesFilter(voice: Voice, filter: FilterKey): boolean {
 export const LibraryPanel = memo(function LibraryPanel({ voices, listing, busy, voiceStatus, selectedId, onRefresh, onUse, onDelete, onClone }: LibraryPanelProps) {
   const [page, setPage] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
-  const pages = Math.ceil(voices.length / pageSize);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
   const filtered = useMemo(() => {
@@ -148,21 +144,6 @@ export const LibraryPanel = memo(function LibraryPanel({ voices, listing, busy, 
                   {voice.state === "trained" && <button type="button" className="secondary-button" disabled={busy} onClick={() => onUse(voice.id)}>用于文本转语音</button>}
                   <button type="button" className={styles.delete} disabled={busy} aria-label={`删除模型 ${voice.name}`}
                     onClick={() => setPendingDelete({ id: voice.id, name: voice.name })}><Trash2 size={16} aria-hidden="true" /></button>
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <button type="button" className={styles.delete} disabled={busy} aria-label={`删除模型 ${voice.name}`} title={`删除模型 ${voice.name}`}><Trash2 size={16} aria-hidden="true" /></button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent className={styles.dialog}>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>删除声音模型</AlertDialogTitle>
-                        <AlertDialogDescription>确定删除「{voice.name}」吗？此操作将同时删除本地记录和 Fish Audio 上的私有声音，无法恢复。</AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>取消</AlertDialogCancel>
-                        <AlertDialogAction className={styles.confirm} disabled={busy} onClick={() => onDelete(voice.id)}>确认删除</AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
                 </div>
               </li>
             );

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mic, Layers, Volume2, ChevronDown, ChevronRight } from "lucide-react";
 import dynamic from "next/dynamic";
-import { Mic, Layers, Volume2, ChevronRight } from "lucide-react";
 import { ClonePanel } from "./clone-panel";
 import { LibraryPanel } from "./library-panel";
 
