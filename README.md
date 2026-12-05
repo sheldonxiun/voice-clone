@@ -52,7 +52,7 @@
 ```bash
 npm install
 cp .env.example .env      # PowerShell: Copy-Item .env.example .env
-# 编辑 .env，填写 FISH_API_KEY
+# 编辑 .env，填写 FISH_API_KEY(从 Fish Audio 申请 )
 
 npm run dev
 ```
