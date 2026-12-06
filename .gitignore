@@ -48,8 +48,7 @@ yarn-error.log*
 # 编辑器与系统文件
 .openidea/
 .idea/
-.vscode/*
-!.vscode/settings.json
+.vscode/
 *.swp
 *.swo
 *~
