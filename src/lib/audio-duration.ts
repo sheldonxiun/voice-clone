@@ -118,7 +118,7 @@ function parseMp3Header(bytes: Uint8Array, offset: number): Mp3Frame | null {
   };
 }
 
-function id3v2Size(bytes: Uint8Array): number {
+function id3v2Size(bytes: Uint8Array, totalBytes = bytes.length): number {
   if (bytes.length < 10 || !matches(bytes, 0, "ID3")) return 0;
   const size =
     ((bytes[6] & 0x7f) << 21) |
@@ -126,7 +126,7 @@ function id3v2Size(bytes: Uint8Array): number {
     ((bytes[8] & 0x7f) << 7) |
     (bytes[9] & 0x7f);
   const footer = (bytes[5] & 0x10) !== 0 ? 10 : 0;
-  return Math.min(10 + size + footer, bytes.length);
+  return Math.min(10 + size + footer, totalBytes);
 }
 
 function findFirstMp3Frame(bytes: Uint8Array, start: number): number {
@@ -205,4 +205,106 @@ function readMp3Duration(bytes: Uint8Array): number | null {
  */
 export function readAudioDuration(bytes: Uint8Array, format: AudioFormat): number | null {
   return format === "wav" ? readWavDuration(bytes) : readMp3Duration(bytes);
+}
+
+const FILE_READ_BYTES = 65_536;
+
+/** 仅保留一个读取窗口；跳过标签、WAV 数据等内容时不读取其原始字节。 */
+class AudioFileReader {
+  private start = -1;
+  private bytes = new Uint8Array();
+
+  constructor(private readonly file: Blob) {}
+
+  async read(offset: number, length: number): Promise<Uint8Array> {
+    const end = Math.min(this.file.size, offset + length);
+    if (offset < this.start || end > this.start + this.bytes.length) {
+      this.start = offset;
+      this.bytes = new Uint8Array(
+        await this.file.slice(offset, Math.min(this.file.size, offset + FILE_READ_BYTES)).arrayBuffer(),
+      );
+    }
+    return this.bytes.subarray(offset - this.start, end - this.start);
+  }
+}
+
+async function readWavFileDuration(file: Blob, reader: AudioFileReader): Promise<number | null> {
+  const prefix = await reader.read(0, 12);
+  if (prefix.length < 12 || !matches(prefix, 0, "RIFF") || !matches(prefix, 8, "WAVE")) {
+    return null;
+  }
+  let offset = 12;
+  let byteRate = 0;
+  let dataSize: number | null = null;
+  while (offset + 8 <= file.size) {
+    const chunk = await reader.read(offset, 8);
+    const id = chunkId(chunk, 0);
+    const size = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength).getUint32(4, true);
+    const payload = offset + 8;
+    const available = file.size - payload;
+    if (id === "fmt " && size >= 16 && available >= 16) {
+      const format = await reader.read(payload, 16);
+      const view = new DataView(format.buffer, format.byteOffset, format.byteLength);
+      byteRate = view.getUint32(8, true) || view.getUint32(4, true) * view.getUint16(12, true);
+    } else if (id === "data") {
+      dataSize = size === 0xffffffff || size > available ? available : size;
+    }
+    if (byteRate > 0 && dataSize !== null) break;
+    const advance = size + (size & 1);
+    if (size === 0xffffffff || advance > available) break;
+    offset = payload + advance;
+  }
+  return byteRate > 0 && dataSize !== null && dataSize > 0 ? dataSize / byteRate : null;
+}
+
+async function readMp3FileDuration(file: Blob, reader: AudioFileReader): Promise<number | null> {
+  const start = id3v2Size(await reader.read(0, 10), file.size);
+  const limit = Math.min(file.size - 4, start + 65_536);
+  let first = -1;
+  // 搜索窗口之间保留三个字节的重叠，避免漏掉跨窗口的帧头。
+  for (let offset = start; offset <= limit;) {
+    const bytes = await reader.read(offset, Math.min(FILE_READ_BYTES, limit - offset + 4));
+    const candidates = Math.min(bytes.length - 3, limit - offset + 1);
+    if (candidates <= 0) return null;
+    for (let index = 0; index < candidates; index += 1) {
+      if (parseMp3Header(bytes, index)) {
+        first = offset + index;
+        break;
+      }
+    }
+    if (first !== -1) break;
+    offset += candidates;
+  }
+  if (first === -1) return null;
+  const prefix = await reader.read(first, 54);
+  const firstHeader = parseMp3Header(prefix, 0);
+  if (!firstHeader) return null;
+  const indexed = readXingFrames(prefix, 0, firstHeader);
+  if (indexed !== null) return indexed;
+
+  let offset = first;
+  let frames = 0;
+  let totalSamples = 0;
+  let sampleRate = firstHeader.sampleRate;
+  while (offset + 4 <= file.size) {
+    const header = parseMp3Header(await reader.read(offset, 4), 0);
+    if (!header || offset + header.frameLength > file.size) break;
+    frames += 1;
+    totalSamples += header.samplesPerFrame;
+    sampleRate = header.sampleRate;
+    offset += header.frameLength;
+  }
+  return frames > 0 ? totalSamples / sampleRate : null;
+}
+
+/** 与字节数组解析保持相同规则，每次最多读取 64 KiB，不读取整个 File。 */
+export async function readAudioFileDuration(file: Blob, format: AudioFormat): Promise<number | null> {
+  try {
+    const reader = new AudioFileReader(file);
+    return format === "wav"
+      ? await readWavFileDuration(file, reader)
+      : await readMp3FileDuration(file, reader);
+  } catch {
+    return null;
+  }
 }

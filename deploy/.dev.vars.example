@@ -1,0 +1,5 @@
+# Copy to deploy/.dev.vars for local Workers preview only. Never commit real secrets.
+DEV_LOCAL=true
+APP_ORIGIN=http://127.0.0.1:8787
+FISH_API_KEY=test
+FISH_API_BASE_URL=http://127.0.0.1:8788

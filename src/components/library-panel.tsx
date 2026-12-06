@@ -25,6 +25,7 @@ import styles from "./library-panel.module.css";
 const DeleteVoiceDialog = dynamic(() => import("./delete-voice-dialog").then((module) => module.DeleteVoiceDialog));
 
 interface LibraryPanelProps {
+  cloud?: boolean;
   voices: Voice[];
   listing: boolean;
   busy: boolean;
@@ -56,7 +57,7 @@ function matchesFilter(voice: Voice, filter: FilterKey): boolean {
   return voice.state === "created" || voice.state === "training";
 }
 
-export const LibraryPanel = memo(function LibraryPanel({ voices, listing, busy, voiceStatus, selectedId, onRefresh, onUse, onDelete, onClone }: LibraryPanelProps) {
+export const LibraryPanel = memo(function LibraryPanel({ cloud = false, voices, listing, busy, voiceStatus, selectedId, onRefresh, onUse, onDelete, onClone }: LibraryPanelProps) {
   const [page, setPage] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
   const [query, setQuery] = useState("");
@@ -155,7 +156,7 @@ export const LibraryPanel = memo(function LibraryPanel({ voices, listing, busy, 
         <span aria-live="polite">第 {currentPage + 1} / {pages} 页</span>
         <button type="button" className="secondary-button" disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)} aria-label="下一页"><ChevronRight size={16} /></button>
       </nav>}
-      {pendingDelete && <DeleteVoiceDialog open voiceName={pendingDelete.name} busy={busy}
+      {pendingDelete && <DeleteVoiceDialog open cloud={cloud} voiceName={pendingDelete.name} busy={busy}
         onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
         onConfirm={() => { const target = pendingDelete; setPendingDelete(null); onDelete(target.id); }} />}
     </section>

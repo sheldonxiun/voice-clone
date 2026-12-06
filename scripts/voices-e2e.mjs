@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,10 @@ import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
 import { makeMp3, makeWav } from "../src/test/audio-fixtures.ts";
 
-const audioPath = process.argv[2]; // An explicit file opts into a real Fish upload.
+const cloud = process.argv.includes("--cloud");
+const audioPath = process.argv.slice(2).find(argument => argument !== "--cloud"); // An explicit file opts into a real Fish upload.
+assert.ok(!cloud || !audioPath, "云端验收只允许模拟上游，不接受真实音频路径");
+const wrangler = "node_modules/wrangler/bin/wrangler.js";
 const name = `验收-${crypto.randomUUID()}`;
 const dataDir = await mkdtemp(join(tmpdir(), "voice-e2e-"));
 let app, browser, upstream;
@@ -39,18 +42,48 @@ try {
     await once(upstream, "listening");
     Object.assign(env, { FISH_API_BASE_URL: `http://127.0.0.1:${upstream.address().port}`, FISH_API_KEY: "test", FISH_PROXY: "" });
   }
-  app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", "0"], {
+  let appArgs = ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", "0"];
+  if (cloud) {
+    const migrate = spawn(process.execPath, [wrangler, "d1", "execute", "voice-clone-studio", "--local", "--persist-to", dataDir,
+      "--file", "migrations/0001_cloud.sql", "--config", "deploy/wrangler.jsonc"], {
+      env: { ...env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "inherit", "inherit"], windowsHide: true,
+    });
+    const [code] = await once(migrate, "exit");
+    assert.equal(code, 0, "云端验收数据库初始化失败");
+    const portServer = createServer();
+    portServer.listen(0, "127.0.0.1");
+    await once(portServer, "listening");
+    const port = portServer.address().port;
+    await new Promise((resolve, reject) => portServer.close(error => error ? reject(error) : resolve()));
+    appArgs = [wrangler, "dev", "--config", "deploy/wrangler.jsonc", "--compatibility-date", "2026-12-01", "--persist-to", dataDir, "--ip", "127.0.0.1", "--port", String(port),
+      "--var", "DEV_LOCAL:true", "--var", `APP_ORIGIN:http://127.0.0.1:${port}`, "--var", "FISH_API_KEY:test", "--var", `FISH_API_BASE_URL:${env.FISH_API_BASE_URL}`];
+    env.WRANGLER_SEND_METRICS = "false";
+    env.BROWSER = "none";
+  }
+  app = spawn(process.execPath, appArgs, {
     env, stdio: ["ignore", "pipe", "inherit"], windowsHide: true,
   });
   let base;
+  const startupTimer = setTimeout(() => app.kill(), 60_000);
   for await (const line of createInterface({ input: app.stdout })) {
     base ??= line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
-    if (base && line.includes("Ready")) break;
+    if (base && (line.includes("Ready") || cloud && line.includes("ready"))) break;
   }
-  assert.ok(base, "生产服务启动失败，请先运行 npm run build");
+  clearTimeout(startupTimer);
+  if (cloud) app.stdout.pipe(process.stdout);
+  assert.ok(base, cloud ? "云端服务启动失败，请先运行云端构建" : "生产服务启动失败，请先运行 npm run build");
   browser = await chromium.launch({ channel: "msedge", headless: true });
   const page = await browser.newPage({ viewport: { width: 1680, height: 1000 } });
   await page.goto(base);
+  if (cloud) {
+    await page.getByText("文件不超过 50 MB", { exact: true }).waitFor();
+    assert.equal(await page.getByText(/获准访问的成员共用声音库与账户额度/).count(), 1);
+    const crossOrigin = await page.request.post(base + "/api/tts", { headers: { Origin: "https://untrusted.example" }, data: {} });
+    assert.equal(crossOrigin.status(), 403, "云端拒绝跨站写请求");
+    const headers = (await page.request.get(base)).headers();
+    assert.equal(headers["x-frame-options"], "DENY");
+    assert.ok(headers["content-security-policy"]?.includes("frame-ancestors 'none'"));
+  }
   const nav = page.getByRole("navigation", { name: "工作区" });
   const switchTo = async section => {
     if (section === "声音库") {
@@ -71,8 +104,11 @@ try {
   const libraryBounds = await page.locator(".library-section").boundingBox();
   assert.ok(libraryBounds.y >= Math.max(formBounds.y + formBounds.height, asideBounds.y + asideBounds.height), "声音库位于克隆模块下方");
   await checkWidth();
+  await mkdir("temp", { recursive: true });
+  await page.screenshot({ path: `temp/${cloud ? "cloud" : "local"}-desktop.png`, fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await checkWidth();
+  await page.screenshot({ path: `temp/${cloud ? "cloud" : "local"}-mobile.png`, fullPage: true });
   await page.getByLabel("声音名称").fill(name);
   await page.getByLabel("音频文件").setInputFiles(audioPath ?? {
     name: "sample.wav", mimeType: "audio/wav", buffer: Buffer.from(makeWav(30)),
@@ -81,7 +117,7 @@ try {
   await page.getByRole("button", { name: "提交并在 Fish Audio 创建" }).click();
   const result = await created;
   console.log(new Date().toISOString(), "POST /api/voices", result.status(), name);
-  assert.equal(result.status(), 201);
+  assert.equal(result.status(), 201, !audioPath && result.status() !== 201 ? await result.text() : "创建请求应返回 201");
   retainData = Boolean(audioPath);
   const { id } = await result.json();
   await switchTo("声音库");
@@ -124,6 +160,11 @@ try {
     await switchTo("声音库");
   }
   await page.getByRole("button", { name: `删除模型 ${name}` }).click();
+  if (cloud) {
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor();
+    assert.ok((await dialog.textContent()).includes("所有获准访问成员共用的云端声音记录和 Fish Audio"));
+  }
   const deleted = page.waitForResponse(r => r.url() === base + "/api/voices/" + encodeURIComponent(id) && r.request().method() === "DELETE");
   await page.getByRole("button", { name: "确认删除" }).click();
   assert.equal((await deleted).status(), 204);

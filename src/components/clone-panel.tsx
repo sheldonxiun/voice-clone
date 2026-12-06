@@ -17,11 +17,13 @@ import {
 } from "lucide-react";
 import type { Voice, VoiceState } from "@/lib/types";
 import { VOICE_NAME_MAX_LENGTH } from "@/lib/voice-name";
+import { LOCAL_UPLOAD_POLICY, type UploadPolicy } from "@/lib/upload-policy";
 import styles from "./clone-panel.module.css";
 
 type Message = { text: string; error?: boolean } | null;
 
 interface ClonePanelProps {
+  uploadPolicy?: UploadPolicy;
   name: string;
   onName: (name: string) => void;
   nameHint: string | null;
@@ -46,7 +48,6 @@ const stateNames: Record<VoiceState, string> = {
 
 const requirements = [
   { icon: Timer, title: "时长 30–90 秒", detail: "选择一段连续、清晰的说话录音" },
-  { icon: HardDrive, title: "文件不超过 50 MiB", detail: "超过限制请先压缩为 MP3" },
   { icon: FileAudio, title: "MP3 或 WAV", detail: "单声道、无背景音乐的录音效果更好" },
   { icon: UserRound, title: "单人、安静环境", detail: "避免混入他人声音与明显噪声" },
 ];
@@ -58,6 +59,10 @@ function Feedback({ message }: { message: Message }) {
 
 export function ClonePanel(props: ClonePanelProps) {
   const { file, fileDuration, cloning, busy, createdVoice, creationError } = props;
+  const { sizeLabel, cloud } = props.uploadPolicy ?? LOCAL_UPLOAD_POLICY;
+  const audioRequirements = [requirements[0],
+    { icon: HardDrive, title: `文件不超过 ${sizeLabel}`, detail: "超过限制请先压缩为 MP3" },
+    ...requirements.slice(1)];
   const [dragging, setDragging] = useState(false);
   const progress = useRef<HTMLDivElement>(null);
   const submitted = useRef(false);
@@ -85,7 +90,7 @@ export function ClonePanel(props: ClonePanelProps) {
           <span aria-hidden="true" className={styles.number}>1</span>
           <div className={styles.content}>
             <h2>准备参考音频</h2>
-            <p className={styles.description}>每次选择一个 MP3 或 WAV 文件，时长 30–90 秒，大小不超过 50 MiB。</p>
+            <p className={styles.description}>每次选择一个 MP3 或 WAV 文件，时长 30–90 秒，大小不超过 {sizeLabel}。</p>
             <label className={styles.dropzone} data-dragging={dragging} data-has-file={file ? "true" : undefined}
               onDragOver={event => { event.preventDefault(); if (!disabled) setDragging(true); }}
               onDragLeave={() => setDragging(false)}
@@ -106,7 +111,7 @@ export function ClonePanel(props: ClonePanelProps) {
               {file && <span className={styles.fileReady}><CheckCircle2 size={13} aria-hidden="true" /> 已选择</span>}
               <strong>{file ? file.name : "拖拽音频到这里，或点击选择文件"}</strong>
               <small>{file ? [
-                `${(file.size / (1024 * 1024)).toFixed(2)} MiB`,
+                cloud ? `${(file.size / 1_000_000).toFixed(2)} MB` : `${(file.size / (1024 * 1024)).toFixed(2)} MiB`,
                 fileDuration !== null ? `${Math.round(fileDuration)} 秒` : null,
                 "点击更换",
               ].filter(Boolean).join(" · ") : "仅支持 MP3 / WAV · 每次一个文件"}</small>
@@ -167,7 +172,7 @@ export function ClonePanel(props: ClonePanelProps) {
       <aside className={styles.aside} aria-label="克隆参考信息">
         <section className={`panel ${styles.card}`}>
           <h2><span className={styles.cardIcon}><ShieldCheck size={16} /></span>参考音频要求</h2>
-          <ul className={styles.requirements}>{requirements.map(({ icon: Icon, title, detail }) => (
+          <ul className={styles.requirements}>{audioRequirements.map(({ icon: Icon, title, detail }) => (
             <li key={title}><span className={styles.detailIcon}><Icon size={15} /></span><div><strong>{title}</strong><small>{detail}</small></div></li>
           ))}</ul>
         </section>

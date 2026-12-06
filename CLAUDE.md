@@ -4,9 +4,15 @@ This file provides concise guidance to Claude Code (claude.ai/code) when working
 
 ## 技术栈
 
+用户在 2026-12-07 选择云端无需 Access 登录：部署配置显式 `ACCESS_MODE=public`，无需团队域名/Audience；任何访问者可操作共享声音库和 Fish 额度。固定 APP_ORIGIN、写请求同源与安全头仍保留。未设置模式或模式非 public 时，仍要求下文的 Access JWT 配置。AGENTS.md 按用户此前要求不修改，此项为后续明确授权的架构调整。
+
 Next.js 16 App Router + React 19 + TypeScript strict + Tailwind CSS v4 + shadcn/ui + `node:sqlite`。
 
 ## 命令 
+
+云端额外命令：`npm run cloud:build`、`cloud:typecheck`、`cloud:db:migrate`（本地 D1）、`cloud:preview`、`cloud:db:migrate:remote`、`cloud:deploy`；浏览器验收 `node scripts/voices-e2e.mjs --cloud`，资源验收 `node scripts/cloud-resource-check.mjs`。完整部署说明见 `docs/cloudflare-deployment.md`。
+
+云端使用 `src/cloudflare/web/app` + vinext 静态导出、原生 Workers API + D1，与本机 Next/SQLite/undici 隔离。云端文件 50,000,000 字节、表单 51,000,000 字节，本机保持 50/51 MiB；共享空声音库，不迁移数据，不保存音频历史或使用 R2。模型仍在 Fish。原生 FormData/fetch 不混用 undici；File 分块解析、TTS 流式返回。D1 保存创建占位（不确定不自动释放）与刷新租约/游标，状态仅UPDATE。固定 APP_ORIGIN + Access JWT 保护页面、资源和 API；缺配置拒绝访问。DEV_LOCAL仅HTTP回环可用；API Key用Secret，禁止云端代理。免费资源必须实测，不自动付费。
 
 ```powershell
 npm install

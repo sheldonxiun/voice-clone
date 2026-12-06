@@ -3,7 +3,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VoiceStudio } from "./voice-studio";
-import { makeWav } from "@/test/audio-fixtures";
+import * as audioDuration from "@/lib/audio-duration";
+import { CLOUD_UPLOAD_POLICY, LOCAL_UPLOAD_POLICY } from "@/lib/upload-policy";
 
 interface FetchCall {
   url: string;
@@ -102,6 +103,52 @@ describe("VoiceStudio", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  test.each([LOCAL_UPLOAD_POLICY, CLOUD_UPLOAD_POLICY])("按 $sizeLabel 策略限制文件并展示大小单位", async (uploadPolicy) => {
+    const probe = vi.spyOn(audioDuration, "readAudioFileDuration").mockResolvedValue(30);
+    render(<VoiceStudio uploadPolicy={uploadPolicy} />);
+    await screen.findByRole("heading", { name: "测试声音" });
+    expect(screen.getByText(`文件不超过 ${uploadPolicy.sizeLabel}`)).toBeTruthy();
+    const accepted = new File(["audio"], "boundary.wav", { type: "audio/wav" });
+    Object.defineProperty(accepted, "size", { value: uploadPolicy.maxAudioBytes });
+    await act(async () => {
+      fireEvent.drop(screen.getByLabelText("音频文件"), { dataTransfer: { files: [accepted] } });
+    });
+    expect(screen.getByText("boundary.wav")).toBeTruthy();
+    expect(probe).toHaveBeenCalledOnce();
+    expect(screen.getByText(uploadPolicy.cloud ? "50.00 MB · 30 秒 · 点击更换" : "50.00 MiB · 30 秒 · 点击更换")).toBeTruthy();
+    const oversized = new File(["audio"], "oversized.wav", { type: "audio/wav" });
+    Object.defineProperty(oversized, "size", { value: uploadPolicy.maxAudioBytes + 1 });
+    await act(async () => {
+      fireEvent.drop(screen.getByLabelText("音频文件"), { dataTransfer: { files: [oversized] } });
+    });
+    expect(screen.getByText(`音频文件不能超过 ${uploadPolicy.sizeLabel}。`)).toBeTruthy();
+    expect(probe).toHaveBeenCalledOnce();
+    expect(screen.queryByText("oversized.wav")).toBeNull();
+    expect(calls.filter(call => call.method === "POST")).toHaveLength(0);
+  });
+
+  test("云端显示共享与服务端配置说明并提示共享删除结果", async () => {
+    render(<VoiceStudio uploadPolicy={CLOUD_UPLOAD_POLICY} />);
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "测试声音" });
+    expect(screen.getByText(/获准访问的成员共用声音库与账户额度/)).toBeTruthy();
+    expect(screen.getByText(/供获准访问的成员在共享声音库中使用/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "删除模型 测试声音" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("所有获准访问成员共用的云端声音记录和 Fish Audio 上的私有声音");
+    expect(dialog.textContent).toContain("所有成员都将无法再使用，无法恢复");
+    expect(dialog.textContent).not.toContain("本地记录");
+    await user.click(screen.getByRole("button", { name: "确认删除" }));
+    await screen.findByText("模型已删除（共享声音库与 Fish Audio）。");
+  });
+
+  test("云端连接失败不提示启动本机服务", async () => {
+    fetchHandler = async () => { throw new TypeError("network unavailable"); };
+    render(<VoiceStudio uploadPolicy={CLOUD_UPLOAD_POLICY} />);
+    await screen.findByText("无法连接云端服务，请检查网络或访问权限后重试。 可点击「刷新声音」重试。");
+    expect(screen.queryByText(/无法连接本地服务/)).toBeNull();
   });
 
   it("渲染工作台标签并加载声音列表", async () => {
@@ -478,10 +525,9 @@ test("克隆失败后恢复已有训练中模型的轮询", async () => {
 });
 
 test("选择文件、立即提交和失败重试共用一次音频读取", async () => {
-  const probe = Promise.withResolvers<ArrayBuffer>();
+  const probe = Promise.withResolvers<number | null>();
   const audio = new File(["audio"], "sample.wav", { type: "audio/wav" });
-  const read = vi.fn(() => probe.promise);
-  Object.defineProperty(audio, "arrayBuffer", { value: read });
+  const read = vi.spyOn(audioDuration, "readAudioFileDuration").mockReturnValue(probe.promise);
   render(<VoiceStudio />);
   const user = userEvent.setup();
   await screen.findByRole("heading", { name: "测试声音" });
@@ -490,7 +536,7 @@ test("选择文件、立即提交和失败重试共用一次音频读取", async
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "提交并在 Fish Audio 创建" })); });
   expect(read).toHaveBeenCalledOnce();
   expect(calls.filter(call => call.method === "POST")).toHaveLength(0);
-  await act(async () => { probe.resolve(makeWav(30).buffer as ArrayBuffer); });
+  await act(async () => { probe.resolve(30); });
   await screen.findByText("创建失败");
   await user.click(screen.getByRole("button", { name: "重试创建" }));
   expect(calls.filter(call => call.method === "POST")).toHaveLength(2);
@@ -498,9 +544,9 @@ test("选择文件、立即提交和失败重试共用一次音频读取", async
 });
 
 test("等待音频解析期间卸载组件不会继续发起克隆请求", async () => {
-  const probe = Promise.withResolvers<ArrayBuffer>();
+  const probe = Promise.withResolvers<number | null>();
   const audio = new File(["audio"], "sample.wav", { type: "audio/wav" });
-  Object.defineProperty(audio, "arrayBuffer", { value: () => probe.promise });
+  vi.spyOn(audioDuration, "readAudioFileDuration").mockReturnValue(probe.promise);
   const { unmount } = render(<VoiceStudio />);
   const user = userEvent.setup();
   await screen.findByRole("heading", { name: "测试声音" });
@@ -508,7 +554,7 @@ test("等待音频解析期间卸载组件不会继续发起克隆请求", async
   fireEvent.drop(screen.getByLabelText("音频文件"), { dataTransfer: { files: [audio] } });
   fireEvent.click(screen.getByRole("button", { name: "提交并在 Fish Audio 创建" }));
   unmount();
-  await act(async () => { probe.resolve(makeWav(30).buffer as ArrayBuffer); });
+  await act(async () => { probe.resolve(30); });
   expect(calls.filter(call => call.method === "POST")).toHaveLength(0);
 });
 

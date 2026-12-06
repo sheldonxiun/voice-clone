@@ -10,10 +10,11 @@ import {
   audioFormatFromFilename,
   MAX_AUDIO_DURATION_SECONDS,
   MIN_AUDIO_DURATION_SECONDS,
-  readAudioDuration,
+  readAudioFileDuration,
   type AudioFormat,
 } from "@/lib/audio-duration";
 import { normalizeState, type Voice, type VoiceState } from "@/lib/types";
+import { LOCAL_UPLOAD_POLICY, type UploadPolicy } from "@/lib/upload-policy";
 import {
   DUPLICATE_NAME_MESSAGE,
   hasDuplicateVoiceName,
@@ -25,7 +26,6 @@ import {
 const TtsPanel = dynamic(() => import("./tts-panel").then((module) => module.TtsPanel));
 
 
-const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
 const MAX_TEXT_LENGTH = 5000;
 
 const POLL_INTERVAL_MS = 3000;
@@ -59,10 +59,10 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
-function toErrorMessage(error: unknown): string {
+function toErrorMessage(error: unknown, cloud = false): string {
   if (error instanceof Error) {
     if (error instanceof TypeError) {
-      return "无法连接本地服务，请确认后端已启动后重试。";
+      return cloud ? "无法连接云端服务，请检查网络或访问权限后重试。" : "无法连接本地服务，请确认后端已启动后重试。";
     }
     const message = error.message.trim();
     if (message) return message;
@@ -135,7 +135,8 @@ function chooseVoiceId(voices: Voice[], currentId: string, preferredId: string |
     ?? trained.find((voice) => voice.id === currentId)?.id ?? trained[0]?.id ?? "";
 }
 
-export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] }) {
+export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_POLICY }: { initialVoices?: Voice[]; uploadPolicy?: UploadPolicy }) {
+  const { maxAudioBytes, sizeLabel, cloud } = uploadPolicy;
   const [voices, setVoices] = useState<Voice[]>(initialVoices);
   const [workspace, setWorkspace] = useState<Workspace>("clone");
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -258,7 +259,7 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
             setVoiceStatus({ text: "刷新声音超时，请检查服务是否正常运行。", error: true });
           } else if (!isAbortError(error)) {
             setVoiceStatus({
-              text: `${toErrorMessage(error)} 可点击「刷新声音」重试。`,
+              text: `${toErrorMessage(error, cloud)} 可点击「刷新声音」重试。`,
               error: true,
             });
           }
@@ -278,7 +279,7 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
         }
       }
     },
-    [stopPolling],
+    [cloud, stopPolling],
   );
 
   const resumePolling = useCallback((remaining: Voice[]) => {
@@ -372,8 +373,7 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
     if (durationProbeRef.current?.file === audio) return durationProbeRef.current.result;
     // 选择与提交共享同一次读取；只缓存解析结果，不保留原始音频字节。
     const result = Promise.resolve()
-      .then(() => audio.arrayBuffer())
-      .then((buffer) => readAudioDuration(new Uint8Array(buffer), format))
+      .then(() => readAudioFileDuration(audio, format))
       .catch(() => null);
     durationProbeRef.current = { file: audio, result };
     return result;
@@ -408,9 +408,9 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
       setFileStatus({ text: "音频文件不能为空。", error: true });
       return;
     }
-    if (next.size > MAX_AUDIO_BYTES) {
+    if (next.size > maxAudioBytes) {
       resetFile();
-      setFileStatus({ text: "音频文件不能超过 50 MiB。", error: true });
+      setFileStatus({ text: `音频文件不能超过 ${sizeLabel}。`, error: true });
       return;
     }
 
@@ -421,7 +421,7 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
     if (duration !== null && isDurationOutOfRange(duration)) {
       setFileStatus({ text: durationMessage(duration), error: true });
     }
-  }, [probeDuration, resetFile]);
+  }, [maxAudioBytes, probeDuration, resetFile, sizeLabel]);
 
   const handleReset = useCallback(() => {
     if (cloningRef.current) return;
@@ -458,8 +458,8 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
       setCloneStatus({ text: "音频文件不能为空。", error: true });
       return;
     }
-    if (file.size > MAX_AUDIO_BYTES) {
-      setCloneStatus({ text: "音频文件不能超过 50 MiB。", error: true });
+    if (file.size > maxAudioBytes) {
+      setCloneStatus({ text: `音频文件不能超过 ${sizeLabel}。`, error: true });
       return;
     }
 
@@ -535,7 +535,7 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
         setCloneStatus({ text: message, error: true });
         setCreationError(message);
       } else if (!isAbortError(error)) {
-        const message = toErrorMessage(error);
+        const message = toErrorMessage(error, cloud);
         setCloneStatus({ text: message, error: true });
         setCreationError(message);
       }
@@ -551,7 +551,7 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
     } else {
       resumePolling(voices);
     }
-  }, [file, loadVoices, name, probeDuration, resetFile, resumePolling, stopPolling, voices]);
+  }, [cloud, file, loadVoices, maxAudioBytes, name, probeDuration, resetFile, resumePolling, sizeLabel, stopPolling, voices]);
 
   async function handleSpeak() {
     if (speechRef.current) return;
@@ -606,7 +606,7 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
       if (timedOut) {
         setSpeechStatus({ text: "请求超时，请检查服务是否正常运行。", error: true });
       } else if (!isAbortError(error)) {
-        setSpeechStatus({ text: toErrorMessage(error), error: true });
+        setSpeechStatus({ text: toErrorMessage(error, cloud), error: true });
       }
     } finally {
       clearTimeout(timer);
@@ -654,13 +654,13 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
         previous === voiceId ? chooseVoiceId(remaining, "", null) : previous,
       );
       if (preferredVoiceRef.current === voiceId) preferredVoiceRef.current = null;
-      setVoiceStatus({ text: "模型已删除（本地与 Fish Audio）。" });
+      setVoiceStatus({ text: cloud ? "模型已删除（共享声音库与 Fish Audio）。" : "模型已删除（本地与 Fish Audio）。" });
     } catch (error) {
       if (mountedRef.current) {
         if (timedOut) {
           setVoiceStatus({ text: "删除请求超时，结果尚未确认。请先到 Fish Audio 核对模型状态，再刷新声音列表。", error: true });
         } else if (!isAbortError(error)) {
-          setVoiceStatus({ text: toErrorMessage(error), error: true });
+          setVoiceStatus({ text: toErrorMessage(error, cloud), error: true });
         }
       }
     } finally {
@@ -670,7 +670,7 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
       if (mountedRef.current) setDeleting(false);
       resumePolling(remaining);
     }
-  }, [createdId, resumePolling, stopPolling, voices]);
+  }, [cloud, createdId, resumePolling, stopPolling, voices]);
 
 
   const busy = cloning || deleting || generating;
@@ -712,10 +712,10 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
             </button>;
           })}
         </nav>
-        <details className="fish-help"><summary><i/>Fish Audio 配置<ChevronRight size={15}/></summary><p>在项目的 .env 文件中填写 FISH_API_KEY，保存后重启本机服务。</p></details>
+        <details className="fish-help"><summary><i/>Fish Audio 配置<ChevronRight size={15}/></summary><p>{cloud ? "Fish Audio 密钥由管理员在服务端配置。获准访问的成员共用声音库与账户额度。" : "在项目的 .env 文件中填写 FISH_API_KEY，保存后重启本机服务。"}</p></details>
       </aside>
       <main className="studio-main" ref={mainRef}>
-        <header className="studio-header"><div><h1>{section.title}</h1><p>{section.description}</p></div>
+        <header className="studio-header"><div><h1>{section.title}</h1><p>{cloud && workspace !== "tts" ? "上传一段 30–90 秒的参考音频，在 Fish Audio 创建私有声音模型，供获准访问的成员在共享声音库中使用。" : section.description}</p></div>
           {workspace !== "tts" && <button className="secondary-button" onClick={() => navigate("library")} title="滚动到克隆页下方的声音库">
             <Layers size={15} aria-hidden="true" />查看声音库
             <span className="library-count" data-pending={pendingCount > 0 ? "true" : undefined} aria-hidden="true">{voices.length}</span>
@@ -723,11 +723,11 @@ export function VoiceStudio({ initialVoices = [] }: { initialVoices?: Voice[] })
           </button>}
         </header>
         <div className="workspace-body">
-          {workspace !== "tts" && <ClonePanel name={name} onName={setName} nameHint={nameHint} file={file} fileDuration={fileDuration}
+          {workspace !== "tts" && <ClonePanel uploadPolicy={uploadPolicy} name={name} onName={setName} nameHint={nameHint} file={file} fileDuration={fileDuration}
             onFiles={handleFiles} onReset={handleReset} onClearFile={resetFile} onSubmit={submitClone} cloning={cloning} busy={busy} fileStatus={fileStatus}
             cloneStatus={cloneStatus} creationError={creationError} createdVoice={createdVoice} onUse={useModel}/>}
           {workspace !== "tts" && <div className="library-section" ref={libraryRef}>
-            <LibraryPanel voices={orderedVoices} listing={listing} busy={busy} voiceStatus={voiceStatus} selectedId={selectedId}
+            <LibraryPanel cloud={cloud} voices={orderedVoices} listing={listing} busy={busy} voiceStatus={voiceStatus} selectedId={selectedId}
               onRefresh={refreshVoices} onUse={useModel} onDelete={handleDelete} onClone={goToClone}/>
           </div>}
           {workspace === "tts" && <TtsPanel voices={orderedVoices} selectedId={selectedId} onSelect={selectVoice} text={text} onText={setText}

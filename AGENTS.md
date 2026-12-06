@@ -8,6 +8,23 @@
 
 ## 命令
 
+### Cloudflare 云端版本
+
+云端与本机实现隔离：`src/cloudflare/web/app` 经 `vite.cloud.config.ts` 静态导出到 `dist/client`，`src/cloudflare/worker.ts` 提供原生 Workers API，D1 schema 在 `migrations/`，部署配置在 `deploy/wrangler.jsonc`。本机仍使用下述 Next.js + SQLite 命令。
+
+```powershell
+npm run cloud:build
+npm run cloud:typecheck
+npm run cloud:db:migrate       # 仅本地模拟 D1
+npm run cloud:preview
+node scripts/voices-e2e.mjs --cloud
+node scripts/cloud-resource-check.mjs
+npm run cloud:db:migrate:remote
+npm run cloud:deploy
+```
+
+云端个人可信成员共享空 D1 库和 Fish 账户，单文件 50,000,000 字节、表单 51,000,000 字节；本机保持 50/51 MiB。云端静态首页由 API 挂载加载，无服务端初始声音。原生 fetch/FormData 不与本机 undici 混用；Workers 包不得包含 node:sqlite 或 ProxyAgent。上传用实际计数流+原生 multipart 与 File 分块解析，TTS 前缀校验后流式传输。创建占位存 D1 且不确定失败不自动释放；刷新租约与游标存 D1，状态仅 UPDATE。所有静态资源和 API 先检查固定 APP_ORIGIN 与 Access JWT；配置缺失拒绝访问；DEV_LOCAL 只对 HTTP 回环地址有效，生产不可绕过。FISH_API_KEY 存 Secret，云端禁止 FISH_PROXY。免费版 CPU/内存须线上验证，不自动开通付费。部署步骤与维护见 `docs/cloudflare-deployment.md`。
+
 所有命令在项目根目录执行（Node.js 24+，因为使用 `node:sqlite`）：
 
 ```powershell

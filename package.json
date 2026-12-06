@@ -10,17 +10,25 @@
     "start": "next start --hostname 127.0.0.1 --port 3000",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "cloud:build": "vite build --config vite.cloud.config.ts",
+    "cloud:preview": "wrangler dev --config deploy/wrangler.jsonc --ip 127.0.0.1 --port 8787",
+    "cloud:typecheck": "tsc --noEmit -p tsconfig.cloudflare.json",
+    "cloud:deploy": "npm run cloud:build && wrangler deploy --config deploy/wrangler.jsonc",
+    "cloud:db:migrate": "wrangler d1 migrations apply voice-clone-studio --config deploy/wrangler.jsonc --local",
+    "cloud:db:migrate:remote": "wrangler d1 migrations apply voice-clone-studio --config deploy/wrangler.jsonc --remote"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.2.1",
     "@radix-ui/react-slot": "^1.5.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "jose": "^6.3.0",
     "lucide-react": "^1.86.0",
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-server-dom-webpack": "^19.3.1",
     "tailwind-merge": "^3.7.3",
     "undici": "^8.14.0"
   },
@@ -33,11 +41,16 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-rsc": "^0.5.41",
     "jsdom": "^31.0.1",
     "playwright-core": "^1.65.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
-    "vitest": "^5.1.2"
+    "vinext": "^1.4.7",
+    "vite": "^8.4.1",
+    "vite-css-modules": "^1.16.1",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
   },
   "engines": {
     "node": ">=24"

@@ -1,0 +1,29 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "voice-clone-studio",
+  "main": "../src/cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../dist/client",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "404-page"
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "voice-clone-studio",
+    "database_id": "c7907d84-1479-4c18-9955-97e6211b610c",
+    "migrations_dir": "../migrations"
+  }],
+  "vars": {
+    "FISH_MODEL": "s2.1-pro-free",
+    "FISH_API_BASE_URL": "https://api.fish.audio",
+    "APP_ORIGIN": "https://voice-clone-studio.sheldon-voiceclone.workers.dev",
+    "ACCESS_MODE": "public",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  },
+  "observability": { "enabled": false }
+}
