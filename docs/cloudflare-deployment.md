@@ -4,7 +4,9 @@
 
 ## 当前部署状态（2026-12-07）
 
-用户随后选择无需 Cloudflare Access。当前配置启用 `ACCESS_MODE=public`，不需要团队域名或 Audience；最新版本 `a8a5fcde-9902-4952-95e3-257b53217dc5`，Fish 密钥已存加密 Secret。293 项测试、两套类型检查及发布包检查通过；线上首页、CSS 与空声音列表返回 200，跨站写请求 403，同源非法输入 422。未调用真实 Fish 克隆/合成；密钥轮换及真实 Fish 可用性仍待验收。下方 Access 部署记录为切换前的状态。
+按当日部署记录，正式版本为 `6848eb13-0b1d-4bd5-b2c9-f95c9fcb01ae`，启用 `ACCESS_MODE=public`，不需要团队域名或 Audience；Fish 密钥存加密 Secret。首页、静态资源和声音列表返回 200，跨站写请求 403，同源非法输入 422；临时诊断入口已移除（404）。用户更新 Fish 权限后，模型列表 200、创建空表单 422，原模型写入权限 403 已解除。
+
+最近本机复验：17 个测试文件、295 项测试与两套类型检查通过；发布包、双环境构建及模拟上游 E2E 的既有结果见 TODO.md。上述权限探测未上传音频或创建模型，不能代替真实克隆/合成与边缘 CPU/内存验收；密钥轮换是否完成未核验。下方 Access 部署记录仅供追溯，不代表当前配置。本次文档同步未重新部署或探测线上服务。
 
 ## 访问模式
 
@@ -62,9 +64,9 @@ node scripts/cloud-resource-check.mjs
    node scripts/verify-cloud-build.mjs
    ```
 
-5. 执行 `npx wrangler deploy --config deploy/wrangler.jsonc` 创建 Worker。初始 `APP_ORIGIN` 与 Access 配置为空，应用拒绝请求，不会公开声音数据或调用 Fish。
-6. 在 Cloudflare 控制台的 Worker **Access** 中选择保护 **All traffic**，使用免费 Zero Trust 方案，允许指定邮箱；生产、静态资源及 API 都必须受保护。预览 URL 默认关闭。
-7. 从 Access 配置取得团队域名及应用 Audience，将下列非敏感变量填入 `deploy/wrangler.jsonc`：
+5. 首次部署前替换仓库已有的 Worker `name`、D1 `database_id` 和 `APP_ORIGIN`，避免误用现有部署。仓库当前是 `ACCESS_MODE=public`，并非空配置；如需先拒绝访问，将模式改为 `access`，在配置完整前会拒绝请求。执行 `npx wrangler deploy --config deploy/wrangler.jsonc` 创建自己的 Worker。
+6. 选择访问模式：公开模式保留 `public`，不需要 Access 团队域名或 Audience；所有访问者均能操作共享库和 Fish 额度。需要限制人员时设为 `access`，在 Cloudflare 控制台的 Worker **Access** 中保护 **All traffic**，允许指定邮箱。预览 URL 默认关闭。
+7. 将下列非敏感变量填入 `deploy/wrangler.jsonc`；公开模式只需固定来源，后两项仅 Access 模式需要：
 
    | 变量 | 内容 |
    | --- | --- |
@@ -72,20 +74,20 @@ node scripts/cloud-resource-check.mjs
    | `ACCESS_TEAM_DOMAIN` | `<team>.cloudflareaccess.com`，不含协议或路径 |
    | `ACCESS_AUD` | 该 Access 应用的 Audience 标识 |
 
-8. 再次部署。应用验证 Access JWT 的签名、issuer、audience 和过期时间；不能仅伪造身份请求头通过。确认匿名访问被拦截、两个授权成员可以打开工作台。
+8. 再次部署并验收所选模式。Access 模式验证 JWT 的签名、issuer、audience 和过期时间，需确认匿名访问被拦截、授权成员可访问；公开模式确认首页、静态资源与列表可访问。两种模式都应拒绝跨站写请求。
 9. 最后通过 Cloudflare 控制台 Secret，或 `npx wrangler secret put FISH_API_KEY --config deploy/wrangler.jsonc` 的交互输入配置 Fish 密钥。密钥不写入配置文件、命令参数或聊天。
 10. 验证新建声音、训练状态、合成及删除。真实 Fish 克隆/合成可能消耗额度；自动验收只使用模拟服务，真实操作由用户主动发起。
 
 ## 云端行为
 
 - 单个音频最大 50,000,000 字节（50 MB），完整表单最大 51,000,000 字节；本机仍为 50 MiB / 51 MiB。两端均限 MP3/WAV、30–90 秒。
-- 静态首页不包含声音记录或密钥；挂载后通过受保护 API 加载共享声音库。关闭观察日志，避免记录用户输入；不要为排错输出请求体或上游响应体。
+- 静态首页不包含声音记录或密钥；挂载后通过 API 加载共享声音库，访问权限由部署模式决定。关闭观察日志，避免记录用户输入；不要为排错输出请求体或上游响应体。
 - 音频按实际字节计数，表单仍会暂存 File；分块读取时长避免额外整份音频拷贝。TTS 校验音频 MIME 和前缀后流式返回。
 - 每个 Worker isolate 一次仅接收一个音频上传，忙时返回 429 并提示手动重试；不排队、不自动重试。该限制用于保护内存，跨实例业务正确性仍由 D1 占位保证。
 - 模型及训练素材提交给 Fish；D1 仅存声音元数据和并发控制。获准人员共享同一库及 Fish 额度，删除影响所有成员。
 - 本机与云端不自动同步。使用同一个 Fish 账户时，任何一端删除上游模型会影响另一端对该模型的使用。
 - 状态刷新使用 D1 30 秒租约与持久游标，维持 8 秒业务预算。异常终止后租约会过期，极端情况可能重复只读查询；状态写回始终仅更新已存在记录。
-- 未配置来源或 Access 时拒绝访问；静态资源先经过 Worker 认证，API 和失败响应带 no-store。API Key 缺失时创建返回 503。
+- 未配置有效固定来源时拒绝访问；Access 模式还要求完整的团队域名/Audience。静态资源和 API 均先经过 Worker 的来源与访问模式检查，API 和失败响应带 no-store。API Key 缺失时创建返回 503。
 
 ## 创建结果不确定时
 

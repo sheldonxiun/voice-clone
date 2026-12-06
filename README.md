@@ -6,14 +6,39 @@
 ![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524-339933?logo=nodedotjs&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-本机个人使用的语音工作台，基于 [Fish Audio](https://fish.audio) 提供两个功能：
+支持本机运行和 Cloudflare 云端部署的语音工作台，基于 [Fish Audio](https://fish.audio) 提供两个功能：
 
 1. **声音克隆** —— 上传 30–90 秒的 MP3/WAV 参考音频，在 Fish Audio 创建私有声音模型。
 2. **文本转语音** —— 选择一个已就绪的声音模型，输入文字生成 MP3，可在线播放和下载。
 
-服务只监听 `127.0.0.1:3000`，不提供登录、多用户、任务队列或生成历史；Fish Audio 只在服务端调用，`FISH_API_KEY` 不进入浏览器，克隆与合成失败不自动重试。项目为个人自用、按需维护，接口与行为可能随上游调整。
+本机服务只监听 `127.0.0.1:3000`；云端使用 Workers + D1，共享声音库与 Fish 账户，支持公开访问或 Cloudflare Access 保护。两端均不提供独立用户账户、任务队列或生成历史；Fish Audio 只在服务端调用，`FISH_API_KEY` 不进入浏览器，克隆与合成失败不自动重试。项目为个人自用、按需维护，接口与行为可能随上游调整。
 
-技术栈：**Next.js 16 App Router + React 19 + TypeScript strict + Tailwind CSS v4 + shadcn/ui + SQLite**。
+本机技术栈：**Next.js 16 App Router + React 19 + TypeScript strict + Tailwind CSS v4 + shadcn/ui + SQLite**。云端通过 vinext 静态导出工作台，使用原生 Workers API 与 D1，和本机实现隔离。
+
+## Cloudflare 云端版本
+
+完整配置、首次部署、访问模式及维护步骤见 [部署指南](docs/cloudflare-deployment.md)。本仓库 `deploy/wrangler.jsonc` 已填写现有部署的 Worker 名称、D1 ID 和站点来源；自行部署前请替换为自己的资源。
+
+- 当前配置显式启用 `ACCESS_MODE=public`：任何访问者都能使用共享声音库、消耗 Fish 额度和删除上游模型。需要限制人员时切换为 `access` 并配置 Access；来源检查不提供身份认证。
+- 云端文件上限为 50,000,000 字节（50 MB），完整表单为 51,000,000 字节；本机分别为 50 MiB / 51 MiB。两端均要求单个 MP3/WAV、30–90 秒。
+- 云端从空 D1 库开始，不迁移或同步本机 SQLite；静态首页挂载后从 API 加载声音。云端密钥用 Worker Secret 配置，禁止 `FISH_PROXY`。
+- 克隆创建需要 Fish 密钥具有模型写入权限（`models:write`）。出现创建 403 时先核对密钥权限与工作区，勿反复上传验证。
+
+```bash
+npm run cloud:typecheck
+npm run cloud:build
+# 本地预览前复制 deploy/.dev.vars.example 为 deploy/.dev.vars，按部署指南启动模拟上游
+npm run cloud:db:migrate       # 仅本地模拟 D1
+npm run cloud:preview
+# 模拟上游验收：先完成 cloud:build
+node scripts/voices-e2e.mjs --cloud
+node scripts/cloud-resource-check.mjs
+# 配好自己的资源、来源、访问模式和 Secret 后再执行远程命令
+npm run cloud:db:migrate:remote
+npm run cloud:deploy
+```
+
+线上免费版 CPU/内存与真实 Fish 完整流程仍需实际验收，不以本地模拟测试代替。
 
 ## 主要功能
 
@@ -34,7 +59,7 @@
 **界面与加载**
 
 - 深色暖灰 + 橙色主操作，桌面端主区标题栏吸顶并适配锚点偏移，390px 窄屏改为流式布局。
-- 首页服务端读取 SQLite 直接输出声音库与合成下拉；首屏之后的刷新与训练轮询静默进行。
+- 本机首页服务端读取 SQLite 直接输出声音库与合成下拉；云端静态首页挂载后加载声音。首屏之后的刷新与训练轮询静默进行。
 - 文本转语音面板与删除确认弹窗按需加载，Radix 与 TTS 代码不进入首屏包。
 
 ## 技术栈
@@ -86,7 +111,7 @@ E2E 默认不访问真实 Fish；只有显式传入音频路径（`node scripts/
 
 ## 配置
 
-配置从根目录 `.env`（或 `.env.local`）读取，系统环境变量优先。
+以下为本机配置，从根目录 `.env`（或 `.env.local`）读取，系统环境变量优先。云端使用 `deploy/wrangler.jsonc`、D1 binding 和 Worker Secret，详见部署指南。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -96,7 +121,9 @@ E2E 默认不访问真实 Fish；只有显式传入音频路径（`node scripts/
 | `FISH_API_BASE_URL` | `https://api.fish.audio` | 上游地址，通常不需要改 |
 | `DATA_DIR` | `./data` | SQLite 目录，相对路径按项目根解析 |
 
-## 接口
+## 接口（本机）
+
+云端沿用相同路径与响应结构，上传上限使用上述十进制字节策略；刷新和创建并发由 D1 协调，所有请求先检查固定来源并按部署模式决定是否验证 Access JWT。
 
 | 方法 | 路径 | 要点 |
 | --- | --- | --- |
@@ -107,7 +134,7 @@ E2E 默认不访问真实 Fish；只有显式传入音频路径（`node scripts/
 
 错误统一为 `{"detail":"中文提示"}`；不把请求体、密钥或上游响应体写进错误信息与日志。
 
-## 实现要点
+## 本机实现要点
 
 - **运行模型**：所有 route handler 与首页均为 `runtime = "nodejs"`、`dynamic = "force-dynamic"`；首页请求时读 SQLite 并作为 `initialVoices` 交给 VoiceStudio。
 - **数据层**：`VoiceStore` 提供 `list/get/insert/update/delete`；`update` 只更新已存在记录并返回布尔值，刷新不会复活已删除项。
@@ -126,9 +153,15 @@ src/app/api/tts/         POST 合成
 src/components/          voice-studio.tsx 状态容器 + clone/library/tts 面板（各配 *.module.css）
 src/components/ui/       仅 button 与 alert-dialog
 src/lib/                 config、fish、db、audio-duration、body-limit、voice-name、errors、request-guard、types
+src/cloudflare/          原生 Workers API、Access 验证、D1 存储与云端静态首页
+deploy/wrangler.jsonc    云端部署配置（密钥使用 Secret）
+migrations/             D1 版本化 schema
+vite.cloud.config.ts    云端静态构建入口
 scripts/voices-e2e.mjs   Edge + 本地模拟上游的端到端验收
+scripts/cloud-resource-check.mjs  本地 Workers 资源边界验收
 data/                    voices.db（含 -wal/-shm，不提交）
 docs/fish-audio/         Fish Audio 官方文档摘录，改上游请求前先查
+docs/cloudflare-deployment.md  云端部署与维护指南
 DESIGN.md                配色、布局、交互与验收口径
 TODO.md                  任务清单与最近验证记录
 AGENTS.md / CLAUDE.md    仓库协作说明
@@ -142,14 +175,15 @@ LICENSE                  MIT 许可证
 - `npm run typecheck` 与 `npm run build` 是提交前的最低验证；行为变更需同步更新测试。
 - `node scripts/voices-e2e.mjs` 用本机 Edge 走完创建、训练、搜索筛选、合成、播放/下载、删除，并检查桌面与 390px 布局。
 - 最近的验证结果与历史记录见 `TODO.md` 文首。
+- 云端改动还需 `npm run cloud:typecheck`、`npm run cloud:build`，并按部署指南执行发布包检查及模拟上游验收。最近一次测试为 17 个文件、295 项通过。
 
 ## 项目边界
 
-不做登录与多用户、生成历史、批量任务、音频归档、跨设备访问，也不在克隆或合成失败后自动重试。声音库只记录模型 ID、名称、状态与创建时间，参考音频不落盘归档。
+不做独立用户账户、生成历史、批量任务或音频归档，也不在克隆或合成失败后自动重试。本机保持单实例、只监听回环地址；云端提供跨设备共享工作台，可选 Access 登录保护。声音库只记录模型 ID、名称、状态与创建时间，云端另存创建占位及刷新协调元数据；参考音频不落盘归档。
 
 ## 隐私与数据
 
-- `FISH_API_KEY` 只从服务端 `.env` 读取，不会下发到浏览器；`.env`、`data/`、音频文件与构建产物均在 `.gitignore` 中。
+- `FISH_API_KEY` 在本机从服务端环境读取、云端从 Worker Secret 读取，不会下发到浏览器；`.env`、`.dev.vars`、`data/`、音频文件与构建产物均在 `.gitignore` 中。
 - 本机 SQLite 只保存模型 ID、名称、状态与创建时间，不保存参考音频；上传的音频仅在创建声音时转发给 Fish Audio，请同时阅读其隐私政策与服务条款。
 - 提交 issue 或 PR 时，请勿附带真实的 `.env`、数据库文件、生成的音频或他人声音样本。
 
@@ -159,7 +193,7 @@ LICENSE                  MIT 许可证
 
 - 提交前运行 `npm run typecheck` 与 `npm test`；涉及 UI 或完整流程时再跑 `node scripts/voices-e2e.mjs`。
 - 行为变更需同步更新测试与 `AGENTS.md` / `CLAUDE.md`，UI 变更同步 `DESIGN.md`，完成项写入 `TODO.md`。
-- 保持项目定位：单机、单实例、无登录、无任务队列；不要为测试引入真实 Fish Audio 调用或真实密钥。
+- 保持本机单实例与云端共享库的边界，不引入独立用户账户或任务队列；不要为测试引入真实 Fish Audio 调用或真实密钥。
 - 默认使用 TypeScript strict 与现有组件、样式约定，不引入新的 UI 依赖库。
 
 ## 安全
@@ -168,7 +202,7 @@ LICENSE                  MIT 许可证
 
 - 发现安全漏洞或密钥泄露，请通过仓库 **Security → Report a vulnerability** 私密反馈，不要公开创建 Issue；若该入口未启用，先开一个不含任何细节的 Issue 请求私下联系。
 - `FISH_API_KEY` 一旦泄露，请立即到 Fish Audio 控制台轮换；仅在本地删除文件不足以消除泄露，还需清理提交历史。
-- 本应用只监听本机，默认不对外网开放；若自行暴露到网络，需要额外的鉴权与 TLS，不在本项目支持范围内。
+- 本机版本只监听回环地址；云端版本的访问控制由部署模式决定。当前公开模式允许所有访问者操作共享模型与额度，固定来源检查不能代替 Access 身份认证。
 
 ## 免责声明
 

@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-本机个人使用的声音克隆与文本转语音工具：上传 30–90 秒的 MP3/WAV 参考音频，在 Fish Audio 创建私有声音，再选择声音、输入文字生成 MP3。使用 **Next.js 16 App Router + React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui + SQLite**，只监听本机，不提供登录、多用户、任务队列、批处理或生成历史。
+本机个人使用的声音克隆与文本转语音工具：上传 30–90 秒的 MP3/WAV 参考音频，在 Fish Audio 创建私有声音，再选择声音、输入文字生成 MP3。本机使用 **Next.js 16 App Router + React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui + SQLite**，只监听回环地址。另有独立的 Cloudflare Workers + D1 云端版本，可公开访问或使用 Access 保护，共享声音库和 Fish 额度；两端均不提供独立用户账户、任务队列、批处理或生成历史。
 
 ## 命令
 
@@ -23,7 +23,9 @@ npm run cloud:db:migrate:remote
 npm run cloud:deploy
 ```
 
-云端个人可信成员共享空 D1 库和 Fish 账户，单文件 50,000,000 字节、表单 51,000,000 字节；本机保持 50/51 MiB。云端静态首页由 API 挂载加载，无服务端初始声音。原生 fetch/FormData 不与本机 undici 混用；Workers 包不得包含 node:sqlite 或 ProxyAgent。上传用实际计数流+原生 multipart 与 File 分块解析，TTS 前缀校验后流式传输。创建占位存 D1 且不确定失败不自动释放；刷新租约与游标存 D1，状态仅 UPDATE。所有静态资源和 API 先检查固定 APP_ORIGIN 与 Access JWT；配置缺失拒绝访问；DEV_LOCAL 只对 HTTP 回环地址有效，生产不可绕过。FISH_API_KEY 存 Secret，云端禁止 FISH_PROXY。免费版 CPU/内存须线上验证，不自动开通付费。部署步骤与维护见 `docs/cloudflare-deployment.md`。
+云端从空 D1 库开始，共享声音库和 Fish 账户，单文件 50,000,000 字节、表单 51,000,000 字节；本机保持 50/51 MiB。云端静态首页由 API 挂载加载，无服务端初始声音。原生 fetch/FormData 不与本机 undici 混用；Workers 包不得包含 node:sqlite 或 ProxyAgent。上传用实际计数流+原生 multipart 与 File 分块解析，TTS 前缀校验后流式传输。创建占位存 D1 且不确定失败不自动释放；刷新租约与游标存 D1，状态仅 UPDATE。
+
+所有静态资源和 API 先检查固定 APP_ORIGIN。当前部署显式 `ACCESS_MODE=public`，无需登录，任何访问者均能使用共享库、消耗 Fish 额度和删除模型；来源校验不是身份认证。`access`、缺失或未知模式值均验证 Access JWT，缺少团队域名/Audience 拒绝访问；DEV_LOCAL 仅在 HTTP 回环地址预览时跳过 JWT，生产不能以此绕过 Access。FISH_API_KEY 存 Secret，创建声音需模型写入权限（models:write），云端禁止 FISH_PROXY。部署配置含现有账户的资源 ID 和来源，自行部署须替换。免费版 CPU/内存及真实 Fish 完整流程须线上验证，不自动开通付费。部署步骤与维护见 `docs/cloudflare-deployment.md`。
 
 所有命令在项目根目录执行（Node.js 24+，因为使用 `node:sqlite`）：
 
