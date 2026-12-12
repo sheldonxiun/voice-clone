@@ -125,13 +125,13 @@ try {
   const base = `http://127.0.0.1:${port}`;
   await writeFile(join(temp, ".env"), "");
   await writeFile(config, JSON.stringify({
-    name: "voice-cloud-resource-check", main: join(root, "src/cloudflare/worker.ts"),
-    tsconfig: join(root, "tsconfig.json"), compatibility_date: "2026-12-01",
+    name: "voice-cloud-resource-check", main: join(root, "apps/cloudflare/src/worker.ts"),
+    tsconfig: join(root, "apps/cloudflare/tsconfig.json"), compatibility_date: "2026-12-01",
     assets: { directory: join(root, "dist/client"), binding: "ASSETS", run_worker_first: true },
     d1_databases: [{ binding: "DB", database_name: "resource-check", database_id: "00000000-0000-0000-0000-000000000001" }],
     vars: { FISH_MODEL: "s2.1-pro-free", FISH_API_KEY: "local-mock-only", FISH_API_BASE_URL: `http://127.0.0.1:${mock.address().port}`, APP_ORIGIN: base },
   }));
-  await command(["d1", "execute", "resource-check", "--config", config, "--local", "--persist-to", state, "--file", join(root, "migrations/0001_cloud.sql")]);
+  await command(["d1", "execute", "resource-check", "--config", config, "--local", "--persist-to", state, "--file", join(root, "deploy/migrations/0001_cloud.sql")]);
   app = spawn(process.execPath, [wrangler, "dev", "--config", config, "--local", "--persist-to", state,
     "--ip", "127.0.0.1", "--port", String(port), "--var", "DEV_LOCAL:true"],
   { cwd: temp, env: childEnv(), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });

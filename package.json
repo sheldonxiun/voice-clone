@@ -5,32 +5,25 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1 --port 3000",
-    "build": "next build",
-    "start": "next start --hostname 127.0.0.1 --port 3000",
+    "dev": "node scripts/local.mjs dev",
+    "build": "node scripts/local.mjs build",
+    "start": "node scripts/local.mjs start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "cloud:build": "vite build --config vite.cloud.config.ts",
-    "cloud:preview": "wrangler dev --config deploy/wrangler.jsonc --ip 127.0.0.1 --port 8787",
-    "cloud:typecheck": "tsc --noEmit -p tsconfig.cloudflare.json",
+    "cloud:build": "vite build apps/cloudflare/web --config apps/cloudflare/vite.config.ts",
+    "cloud:preview": "wrangler dev --config deploy/wrangler.jsonc --ip 127.0.0.1 --port 8787 --persist-to deploy/.wrangler/state",
+    "cloud:typecheck": "tsc --noEmit -p apps/cloudflare/tsconfig.json",
     "cloud:deploy": "npm run cloud:build && wrangler deploy --config deploy/wrangler.jsonc",
-    "cloud:db:migrate": "wrangler d1 migrations apply voice-clone-studio --config deploy/wrangler.jsonc --local",
-    "cloud:db:migrate:remote": "wrangler d1 migrations apply voice-clone-studio --config deploy/wrangler.jsonc --remote"
-  },
-  "dependencies": {
-    "@radix-ui/react-alert-dialog": "^1.2.1",
-    "@radix-ui/react-slot": "^1.5.0",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "jose": "^6.3.0",
-    "lucide-react": "^1.86.0",
-    "next": "^16.4.6",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-server-dom-webpack": "^19.3.1",
-    "tailwind-merge": "^3.7.3",
-    "undici": "^8.14.0"
+    "cloud:db:migrate": "wrangler d1 migrations apply voice-clone-studio --config deploy/wrangler.jsonc --local --persist-to deploy/.wrangler/state",
+    "cloud:db:migrate:remote": "wrangler d1 migrations apply voice-clone-studio --config deploy/wrangler.jsonc --remote",
+    "check:project": "node scripts/check-project.mjs",
+    "test:e2e": "node scripts/voices-e2e.mjs",
+    "test:e2e:cloud": "node scripts/voices-e2e.mjs --cloud",
+    "test:resources": "node scripts/cloud-resource-check.mjs",
+    "cloud:check-bundle": "wrangler deploy --dry-run --outdir .wrangler/dry-run --config deploy/wrangler.jsonc && node scripts/verify-cloud-build.mjs",
+    "verify": "npm run check:project && npm run typecheck && npm run cloud:typecheck && npm test",
+    "verify:functional": "npm run build && npm run cloud:build && npm run test:e2e && npm run test:e2e:cloud && npm run test:resources && npm run cloud:check-bundle"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
@@ -46,13 +39,17 @@
     "playwright-core": "^1.65.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
-    "vinext": "^1.4.7",
-    "vite": "^8.4.1",
-    "vite-css-modules": "^1.16.1",
     "vitest": "^5.1.2",
     "wrangler": "^4.171.0"
   },
   "engines": {
     "node": ">=24"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "dependencies": {
+    "@next/env": "16.4.6"
   }
 }

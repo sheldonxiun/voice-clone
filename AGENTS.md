@@ -2,6 +2,8 @@
 
 本文件是仓库的权威说明；`CLAUDE.md` 保留同一主题的精简版本，修改命令或架构时请同步更新两处。
 
+文档分工：README 面向新人操作；开发、架构、测试与部署细节见 [文档导航](docs/README.md)。重要架构或流程变更按 write-notes-like-deepseek 维护 `.agents/notes`：事实更新就地同步，决定翻转另建并互链；纯文案整理不新建笔记。验证记录区分本轮结果与历史结果，不将模拟验收描述为线上验收。
+
 ## 项目概览
 
 本机个人使用的声音克隆与文本转语音工具：上传 30–90 秒的 MP3/WAV 参考音频，在 Fish Audio 创建私有声音，再选择声音、输入文字生成 MP3。本机使用 **Next.js 16 App Router + React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui + SQLite**，只监听回环地址。另有独立的 Cloudflare Workers + D1 云端版本，可公开访问或使用 Access 保护，共享声音库和 Fish 额度；两端均不提供独立用户账户、任务队列、批处理或生成历史。
@@ -10,7 +12,7 @@
 
 ### Cloudflare 云端版本
 
-云端与本机实现隔离：`src/cloudflare/web/app` 经 `vite.cloud.config.ts` 静态导出到 `dist/client`，`src/cloudflare/worker.ts` 提供原生 Workers API，D1 schema 在 `migrations/`，部署配置在 `deploy/wrangler.jsonc`。本机仍使用下述 Next.js + SQLite 命令。
+云端与本机实现隔离：`apps/cloudflare/web/app` 经 `apps/cloudflare/vite.config.ts` 静态导出到 `dist/client`，`apps/cloudflare/src/worker.ts` 提供原生 Workers API，D1 schema 在 `deploy/migrations/`，部署配置在 `deploy/wrangler.jsonc`。本机仍使用下述 Next.js + SQLite 命令。
 
 ```powershell
 npm run cloud:build
@@ -45,39 +47,49 @@ npm run typecheck
 npm test
 node scripts/voices-e2e.mjs          # 先构建，使用 Edge 和本地模拟上游验收创建、训练、合成播放下载、删除及移动布局
 npm run test:watch                    # 监听模式
-npx vitest run src/lib/fish.test.ts   # 单个文件
+npx vitest run apps/local/src/server/fish.test.ts   # 单个文件
 ```
 
 需要代理时，pip 与 Fish 请求分别配置；本应用在 `.env` 设置 `FISH_PROXY`，不会隐式使用系统代理。
 
 本项目没有 ESLint/Prettier 脚本，提交前用 `npm run typecheck` 与 `npm test` 验证。
 
+工程验收使用 `npm run verify`（依赖、边界、文档、脚本语法、类型与单测）和 `npm run verify:functional`（两套构建、模拟浏览器验收、资源与 Worker 包检查）。CI 在 Windows + Node 24 执行相同命令；本机浏览器测试需要 Edge。编码遵循根 `.editorconfig`，新增代码不得带 BOM。功能覆盖与线上验证边界见 `docs/testing.md`。
+
 ## 目录
 
+```text
+apps/local/src/app/       # Next.js 页面与本机 API
+apps/local/src/server/    # SQLite、undici、环境配置与本机防护
+apps/cloudflare/src/      # Worker、D1、Access 与原生 Fish 客户端
+apps/cloudflare/web/app/  # 云端静态首页
+packages/shared/src/     # 类型、音频解析、名称规则、上传策略与错误
+packages/studio/src/     # 共享组件、CSS Modules 与 globals.css
+tests/fixtures/          # 合成音频测试工具；单测随源码就近放置
+deploy/                  # Wrangler 配置、迁移与本地 D1 状态
+scripts/                 # 根命令兼容入口与模拟验收
+docs/                    # 开发、架构、设计、部署、截图与历史
+data/、res/              # 本机数据库和个人素材，不提交
+TODO.md                  # 当前任务；验证后勾选
 ```
-src/app/              # App Router 页面、layout 与全局样式（globals.css 存放主题 token）
-src/app/api/voices/   # GET/POST 声音；[id] DELETE
-src/app/api/tts/      # POST 合成
-src/components/       # voice-studio.tsx 状态容器 + clone/library/tts 面板（各配 *.module.css）
-src/components/ui/    # 仅 button 与 alert-dialog
-src/lib/              # config、fish、db、audio-duration、body-limit、voice-name、errors、request-guard、types
-data/                 # voices.db（含 -wal/-shm，不提交）
-docs/fish-audio/      # Fish Audio 官方文档摘录；改上游请求前先查这里
-DESIGN.md             # 配色/布局/交互与验收口径；改 UI 前先读
-TODO.md               # 任务清单；开工前写入，验证后勾选
-```
+
+## 工作区与路径兼容
+
+- 使用 npm workspaces，单一根锁文件；不单独安装应用依赖。`@voice-clone/shared/*` 为运行时无关规则，`@voice-clone/studio/*` 为共享界面；不得反向引用应用。
+- 根目录命令保持兼容。`scripts/local.mjs` 加载根环境文件并将 DATA_DIR 转为相对仓库根的绝对路径；不要直接从应用目录启动而改变数据位置。
+- `npm run check:project` 拒绝旧根源码、迁移、截图、应用配置及迁移前构建归档回流；当前 `apps/local/.next`、根 `dist` 与 `deploy/.wrangler` 保留各自用途。
+- `deploy/wrangler.jsonc`、`.dev.vars` 与原本地 D1 状态保留；preview 和本地迁移显式使用 `deploy/.wrangler/state`。详细导航见 [文档](docs/README.md)。
 
 ## 架构要点
 
 - **运行模型**：Next App Router；所有 API route handler 显式 `runtime = "nodejs"`、`dynamic = "force-dynamic"`；首页同样 `runtime = "nodejs"`、`dynamic = "force-dynamic"`，请求时服务端读取 SQLite 并作为 `initialVoices` 传给 VoiceStudio。SQLite 是进程内同步访问，单实例运行，不要引入多 worker/多实例共享同一数据库文件的写入假设。
-- **数据层**：`src/lib/db.ts` 使用 `node:sqlite` 的 `DatabaseSync`，表 `voices(id, name, state, created_at)`，启用 WAL 和 busy_timeout；`Voice.createdAt` 为可选的 ISO 时间，接口原样返回。`VoiceStore.list/get/insert/update/delete`；`update` 只更新已存在记录，返回 `false`，绝不追加，避免刷新复活删除项。默认路径为 `DATA_DIR/voices.db`，单例由 `getVoiceStore()` 懒加载。
-- **Fish 客户端**：`src/lib/fish.ts` 使用 `undici` fetch；可选 `ProxyAgent`。`createVoice` 使用 multipart（`type=tts`、`visibility=private`、`train_mode=fast`、`voices` 文件），必须使用 `undici` 导出的 `FormData`；与全局 `FormData` 混用会被序列化为 `text/plain`，导致上游 415/502。`next.config.mjs` 的 `serverExternalPackages` 必须保留 `undici`，否则服务端会拿到全局实现。`getVoice` 默认 5 秒超时，`synthesize` 校验 MIME 和 ID3/MP3 帧头。克隆/合成都**不重试**；502/504 在克隆时改为“结果不确定，先检查 Fish Audio”的提示。
+- **数据层**：`apps/local/src/server/db.ts` 使用 `node:sqlite` 的 `DatabaseSync`，表 `voices(id, name, state, created_at)`，启用 WAL 和 busy_timeout；`Voice.createdAt` 为可选的 ISO 时间，接口原样返回。`VoiceStore.list/get/insert/update/delete`；`update` 只更新已存在记录，返回 `false`，绝不追加，避免刷新复活删除项。默认路径为 `DATA_DIR/voices.db`，单例由 `getVoiceStore()` 懒加载。
+- **Fish 客户端**：`apps/local/src/server/fish.ts` 使用 `undici` fetch；可选 `ProxyAgent`。`createVoice` 使用 multipart（`type=tts`、`visibility=private`、`train_mode=fast`、`voices` 文件），必须使用 `undici` 导出的 `FormData`；与全局 `FormData` 混用会被序列化为 `text/plain`，导致上游 415/502。`apps/local/next.config.mjs` 的 `serverExternalPackages` 必须保留 `undici`，否则服务端会拿到全局实现。`getVoice` 默认 5 秒超时，`synthesize` 校验 MIME 和 ID3/MP3 帧头。克隆/合成都**不重试**；502/504 在克隆时改为“结果不确定，先检查 Fish Audio”的提示。
 - **状态刷新**：`GET /api/voices` 只查询 `created`/`training` 声音；同一声音用模块级 `Set` 做 single-flight（预算耗尽后下轮从首个未处理模型继续）；每个声音 5 秒超时，整次刷新 8 秒预算，剩余不足 250ms 时停止并追加 `warning`；`store.update` 只更新已存在记录；单个失败汇总为 `warning`；最后重新读取数据库再返回。
-- **上传**：`POST /api/voices` 先用 `Content-Length` 预检（>51 MiB 返回 413），再由 `src/lib/body-limit.ts` 的 `readLimitedBody` 按实际累计字节限制请求体（超限立即取消流并返回 413），然后解析表单；名称 1–100 字符；名称会去除首尾/连续空白，并用 NFKC + 小写键查重，创建期间占用名称键，数据库已有同名时返回 409；每次只接受 1 个文件，仅限 `.mp3`/`.wav`，且扩展名与实际音频格式必须匹配；时长 30–90 秒（WAV 按 data/byteRate，MP3 按 Xing/VBRI 或逐帧累计）；文件非空、≤50 MiB。上游成功但 SQLite 保存失败时返回 500，消息包含声音 ID 并提示不要重复克隆。
+- **上传**：`POST /api/voices` 先用 `Content-Length` 预检（>51 MiB 返回 413），再由 `packages/shared/src/body-limit.ts` 的 `readLimitedBody` 按实际累计字节限制请求体（超限立即取消流并返回 413），然后解析表单；名称 1–100 字符；名称会去除首尾/连续空白，并用 NFKC + 小写键查重，创建期间占用名称键，数据库已有同名时返回 409；每次只接受 1 个文件，仅限 `.mp3`/`.wav`，且扩展名与实际音频格式必须匹配；时长 30–90 秒（WAV 按 data/byteRate，MP3 按 Xing/VBRI 或逐帧累计）；文件非空、≤50 MiB。上游成功但 SQLite 保存失败时返回 500，消息包含声音 ID 并提示不要重复克隆。
 - **删除**：`DELETE /api/voices/[id]` 先调用 Fish Audio 删除上游模型（404 视为已删除），成功后删除本地 SQLite 记录，返回 204；本地不存在返回 404；上游删除失败时保留本地记录并返回错误。前端用 shadcn AlertDialog 明确提示会同时删除上游且不可恢复。
-- **本机防护**：`src/lib/request-guard.ts` 的 `assertLocalHost` 校验 Host 为 127.0.0.1/localhost/::1；`assertLocalWrite` 额外要求 Origin 与 scheme+Host 完全同源（缺少 Origin 的 curl 允许）。GET 声音列表也校验 Host。`next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy；CSP 仅在开发环境允许 `unsafe-eval` 与 `ws:`/`wss:`，生产环境不允许。
-- **前端**：VoiceStudio 将声音库展示在克隆模块下方，侧栏提供克隆声音和文本转语音入口，查看声音库按钮滚动定位到模型区域；文本转语音保留独立工作区，共享声音列表、草稿、请求与音频 URL。克隆页支持拖放、文件移除、进度反馈和失败重试；声音库支持名称搜索、状态筛选、分页、加载骨架、选中高亮、删除确认并选中就绪声音用于合成。桌面端主区标题栏吸顶并适配锚点偏移。列表超时 30 秒，克隆及合成超时 200 秒，待训练状态每 3 秒轮询最多 20 次。合成失败保留旧音频，替换或 pagehide 时释放 URL。pagehide 中止在途请求；从 bfcache 恢复（pageshow persisted）时清除被中止请求的忙状态、提示结果不确定并重新加载列表。文本转语音下拉与声音库同样按创建时间倒序。
-- **前端**：首页服务端读取 SQLite 作为初始声音列表，首屏 HTML 直接包含声音库与 TTS 可选项；挂载后的刷新和训练轮询静默进行（不置 `listing`），只有手动「刷新声音」显示加载态。文本转语音面板与删除确认弹窗使用 `next/dynamic` 按需加载，Radix 与 TTS 代码不进入首屏 bundle。VoiceStudio 将声音库展示在克隆模块下方，侧栏提供克隆声音和文本转语音入口，查看声音库按钮滚动定位到模型区域；文本转语音保留独立工作区，共享声音列表、草稿、请求与音频 URL。克隆页支持拖放、进度反馈和失败重试；声音库支持分页、删除确认并选中就绪声音用于合成。列表超时 30 秒，克隆及合成超时 200 秒，待训练状态每 3 秒轮询最多 20 次。合成失败保留旧音频，替换或 pagehide 时释放 URL。pagehide 中止在途请求；从 bfcache 恢复（pageshow persisted）时清除被中止请求的忙状态、提示结果不确定并重新加载列表。文本转语音下拉与声音库同样按创建时间倒序。
+- **本机防护**：`apps/local/src/server/request-guard.ts` 的 `assertLocalHost` 校验 Host 为 127.0.0.1/localhost/::1；`assertLocalWrite` 额外要求 Origin 与 scheme+Host 完全同源（缺少 Origin 的 curl 允许）。GET 声音列表也校验 Host。`apps/local/next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy；CSP 仅在开发环境允许 `unsafe-eval` 与 `ws:`/`wss:`，生产环境不允许。
+- **前端**：首页服务端读取 SQLite 作为初始声音列表，首屏 HTML 直接包含声音库与 TTS 可选项；挂载后的刷新和训练轮询静默进行（不置 `listing`），只有手动「刷新声音」显示加载态。文本转语音面板与删除确认弹窗使用 `next/dynamic` 按需加载，Radix 与 TTS 代码不进入首屏 bundle。VoiceStudio 将声音库展示在克隆模块下方，侧栏提供克隆声音和文本转语音入口，查看声音库按钮滚动定位到模型区域；文本转语音保留独立工作区，共享声音列表、草稿、请求与音频 URL。克隆页支持拖放、文件移除、进度反馈和失败重试；声音库支持名称搜索、状态筛选、分页、加载骨架、选中高亮、删除确认并选中就绪声音用于合成。桌面端主区标题栏吸顶并适配锚点偏移。列表超时 30 秒，克隆及合成超时 200 秒，待训练状态每 3 秒轮询最多 20 次。合成失败保留旧音频，替换或 pagehide 时释放 URL。pagehide 中止在途请求；从 bfcache 恢复（pageshow persisted）时清除被中止请求的忙状态、提示结果不确定并重新加载列表。文本转语音下拉与声音库同样按创建时间倒序。
 - **错误**：可预期错误抛 `AppError`，统一 `{"detail":"中文提示"}`；不把请求体、密钥或上游响应体写入错误/日志。
 
 ## API 路由
@@ -91,7 +103,7 @@ TODO.md               # 任务清单；开工前写入，验证后勾选
 
 ## 测试约定
 
-- Vitest + Testing Library；`src/**/*.test.ts(x)`；组件测试文件头使用 `// @vitest-environment jsdom`。
+- Vitest + Testing Library；`apps/**/*.test.ts(x)`、`packages/**/*.test.ts(x)`；组件测试文件头使用 `// @vitest-environment jsdom`。
 - 测试不访问真实 Fish Audio；`FishClient` 支持注入 fetcher，路由测试用 `vi.mock`。
 - 修改行为需同步更新测试；当前覆盖数据层 CRUD/持久化、名称规范化/查重、MP3/WAV 时长解析、Fish multipart 编码/错误映射/MIME、API 201/204/409/422/413、实际字节上限、单文件/格式/时长校验、single-flight（预算耗尽后下轮从首个未处理模型继续）、update-only、Origin/Host、UI 渲染/克隆/TTS/列表超时/204 删除、服务端初始声音与静默刷新。
 - 项目使用 `globals: true`，测试中直接使用全局 API，不要显式从 `vitest` 导入 `describe`/`it`/`expect`。
@@ -109,13 +121,13 @@ TODO.md               # 任务清单；开工前写入，验证后勾选
 ## 工作约定
 
 - 开发前把商定的任务写入 `TODO.md`，完成并实际验证后再勾选。
-- 代码遵循 TypeScript strict；Tailwind v4 无 `tailwind.config`，主题 token 在 `src/app/globals.css`；面板样式用 CSS Module，shadcn 组件在 `src/components/ui`。
+- 代码遵循 TypeScript strict；Tailwind v4 无 `tailwind.config`，主题 token 在 `packages/studio/src/globals.css`；面板样式用 CSS Module，shadcn 组件在 `packages/studio/src/components/ui`。
 - 未经确认不要替换、切片、上传或删除根目录音频素材。
 - 不要把密钥、音频内容或用户文本写入日志、错误信息或提交。
 - 创建结果不确定时保留安全的连接/超时原因及上游 HTTP 状态码，并提示先核对 Fish Audio；不自动重试，不回显上游响应体。
 
 - TTS 自定义播放器与深色橙色 UI 一致，通过原生 HTMLAudioElement 事件同步播放、时间、进度与音量；支持键盘操作及 MP3 下载。
 - 删除请求与克隆、合成一样有 200 秒前端超时；删除结束或克隆失败后继续轮询其余待训练声音。Fish 响应体读取超时保留 504，拒绝非音频 MIME 时取消响应流。
-- `src/components/ui` 仅保留当前使用的 button 与 alert-dialog；Vitest 使用 Vite 内置 `resolve.tsconfigPaths` 解析路径别名。
+- `packages/studio/src/components/ui` 仅保留当前使用的 button 与 alert-dialog；Vitest 使用 Vite 内置 `resolve.tsconfigPaths` 解析路径别名。
 - 前端音频时长探测缓存当前 File 的解析 Promise，选择、提交、重试共享读取；重置或更换文件时替换缓存，不保存原始字节。组件卸载后不得继续发起克隆请求。声音排序按 voices 变化缓存，每个日期仅解析一次。
 - 可用技能：Sentry `code-review` 检查正确性、安全、性能与测试覆盖；Vercel `vercel-react-best-practices` 指导 React/Next.js 优化。按实际收益选规则，保留本项目单实例与本机运行约束。

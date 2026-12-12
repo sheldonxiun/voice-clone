@@ -57,7 +57,7 @@ npm test
 npm run cloud:deploy
 ```
 
-如果 `migrations/` 有新迁移，部署前先运行 `npm run cloud:db:migrate:remote`。更新密钥只需重新运行上面的 `secret put` 命令。
+如果 `deploy/migrations/` 有新迁移，部署前先运行 `npm run cloud:db:migrate:remote`。更新密钥只需重新运行上面的 `secret put` 命令。
 
 ## 可选：限制指定人员访问
 
@@ -77,4 +77,4 @@ npm run cloud:deploy
 - **上传与额度**：限单个 MP3/WAV、30–90 秒、50 MB；完整表单限 51 MB。免费版 CPU/内存仍需上线实测，项目不会自动开通付费。
 - **回滚**：在 Cloudflare 回滚 Worker 版本，保留 D1 数据库和 Fish 模型。
 
-模拟上游验收见 [README](../README.md)，历史部署和验证记录见 [TODO](../TODO.md)。平台设置参考 [Access 文档](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) 与 [Workers 限制](https://developers.cloudflare.com/workers/platform/limits/)。
+模拟上游验收见 [测试矩阵](testing.md)，待验收事项见 [TODO](../TODO.md)，历史部署和验证见 [历史记录](history/completed-tasks.md)。平台设置参考 [Access 文档](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) 与 [Workers 限制](https://developers.cloudflare.com/workers/platform/limits/)。

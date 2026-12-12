@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": true,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/globals.css",
+    "baseColor": "neutral",
+    "cssVariables": true,
+    "prefix": ""
+  },
+  "aliases": {
+    "components": "@voice-clone/studio/components",
+    "utils": "@voice-clone/studio/utils",
+    "ui": "@voice-clone/studio/components/ui",
+    "lib": "@voice-clone/studio"
+  },
+  "iconLibrary": "lucide"
+}

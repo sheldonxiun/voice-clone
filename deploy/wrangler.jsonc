@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "voice-clone-studio",
-  "main": "../src/cloudflare/worker.ts",
+  "main": "../apps/cloudflare/src/worker.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
@@ -15,7 +15,7 @@
     "binding": "DB",
     "database_name": "voice-clone-studio",
     "database_id": "c7907d84-1479-4c18-9955-97e6211b610c",
-    "migrations_dir": "../migrations"
+    "migrations_dir": "./migrations"
   }],
   "vars": {
     "FISH_MODEL": "s2.1-pro-free",
