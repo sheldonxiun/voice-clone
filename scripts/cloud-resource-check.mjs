@@ -203,5 +203,6 @@ try {
   }
   const resolved = await realpath(temp);
   assert.ok(resolved.startsWith(tempParent + sep) && resolved !== tempParent, "Unsafe temporary cleanup path");
-  await rm(resolved, { recursive: true, force: true });
+  // On Windows, Wrangler subprocesses can briefly hold the directory after the launcher exits.
+  await rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
