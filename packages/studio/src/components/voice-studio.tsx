@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mic, Layers, Volume2, ChevronDown, ChevronRight } from "lucide-react";
 import dynamic from "next/dynamic";
-import { ClonePanel } from "./clone-panel";
+import { ClonePanel, type CreationIssue } from "./clone-panel";
 import { LibraryPanel } from "./library-panel";
 
 import {
@@ -13,6 +13,7 @@ import {
   readAudioFileDuration,
   type AudioFormat,
 } from "@voice-clone/shared/audio-duration";
+import { AppError } from "@voice-clone/shared/errors";
 import { normalizeState, type Voice, type VoiceState } from "@voice-clone/shared/types";
 import { LOCAL_UPLOAD_POLICY, type UploadPolicy } from "@voice-clone/shared/upload-policy";
 import {
@@ -59,6 +60,15 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
+function creationIssueFor(status: number | undefined, detail: string): CreationIssue {
+  // 409 可能是云端保留的创建占位，408 不能证明上游尚未创建。
+  if (status && status >= 400 && status < 500 && status !== 408 && status !== 409) {
+    return { kind: "rejected", text: detail };
+  }
+  const guidance = "请先到 Fish Audio 核对模型，避免重复克隆。";
+  return { kind: "uncertain", text: detail.includes("避免重复克隆") ? detail : `${detail} ${guidance}` };
+}
+
 function toErrorMessage(error: unknown, cloud = false): string {
   if (error instanceof Error) {
     if (error instanceof TypeError) {
@@ -78,7 +88,7 @@ function durationMessage(duration: number): string {
   return `参考音频时长需在 30–90 秒之间（当前约 ${Math.round(duration)} 秒）。`;
 }
 
-async function readErrorMessage(response: Response): Promise<string> {
+async function readErrorMessage(response: Response, fallback = "操作失败，请稍后重试。"): Promise<string> {
   try {
     const payload: unknown = await response.json();
     if (payload && typeof payload === "object" && "detail" in payload) {
@@ -88,7 +98,7 @@ async function readErrorMessage(response: Response): Promise<string> {
   } catch {
     // 无法解析的响应体不回显，使用通用提示。
   }
-  return "操作失败，请稍后重试。";
+  return fallback;
 }
 
 function parseVoice(payload: unknown): Voice | null {
@@ -147,7 +157,8 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
   const [text, setText] = useState("");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [cloneStatus, setCloneStatus] = useState<StatusMessage | null>(null);
-  const [creationError, setCreationError] = useState<string | null>(null);
+  const [creationIssue, setCreationIssue] = useState<CreationIssue | null>(null);
+  const awaitingReview = creationIssue?.kind === "uncertain";
   const [fileStatus, setFileStatus] = useState<StatusMessage | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<StatusMessage | null>(null);
   const [speechStatus, setSpeechStatus] = useState<StatusMessage | null>(null);
@@ -292,41 +303,44 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
     }, POLL_INTERVAL_MS);
   }, [loadVoices, stopPolling]);
 
+  const cancelRequests = useCallback(() => {
+    stopPolling();
+    listRequestRef.current += 1;
+    // 中止后仍可能收到已排队的响应。先使旧请求失效，避免其覆盖恢复后的操作。
+    for (const ref of [listControllerRef, cloneControllerRef, speechControllerRef, deleteControllerRef]) {
+      const controller = ref.current;
+      ref.current = null;
+      controller?.abort();
+    }
+  }, [stopPolling]);
+
   useEffect(() => {
     mountedRef.current = true;
     // 首屏已由服务端带出声音时，后台静默刷新，不阻塞列表与按钮。
     void loadVoices({ restart: true, silent: initialVoices.length > 0 });
     return () => {
       mountedRef.current = false;
-      stopPolling();
-      listControllerRef.current?.abort();
-      cloneControllerRef.current?.abort();
-      speechControllerRef.current?.abort();
-      deleteControllerRef.current?.abort();
+      cancelRequests();
       if (audioUrlRef.current) {
         URL.revokeObjectURL(audioUrlRef.current);
         audioUrlRef.current = null;
       }
     };
-  }, [loadVoices, stopPolling]);
+  }, [cancelRequests, loadVoices]);
 
   useEffect(() => {
     const handlePageHide = () => {
       cloneInterruptedRef.current = cloningRef.current;
       speechInterruptedRef.current = speechRef.current;
       deleteInterruptedRef.current = deletingRef.current;
-      stopPolling();
-      listControllerRef.current?.abort();
-      cloneControllerRef.current?.abort();
-      speechControllerRef.current?.abort();
-      deleteControllerRef.current?.abort();
+      cancelRequests();
       if (audioUrlRef.current) {
         URL.revokeObjectURL(audioUrlRef.current);
         audioUrlRef.current = null;
         setAudioUrl(null);
       }
     };
-    // 从 bfcache 返回时，被 pagehide 中止的请求不会走到 finally，需手动清除忙状态。
+    // 旧请求的 finally 不能修改恢复后的状态，由 pageshow 清除忙状态。
     const handlePageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       cloningRef.current = false;
@@ -338,10 +352,7 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
       setListing(false);
       if (cloneInterruptedRef.current) {
         cloneInterruptedRef.current = false;
-        setCloneStatus({
-          text: "页面恢复前创建请求已中断，请先到声音库确认模型是否已创建。",
-          error: true,
-        });
+        setCreationIssue(creationIssueFor(undefined, "页面恢复前创建请求已中断。"));
       }
       if (speechInterruptedRef.current) {
         speechInterruptedRef.current = false;
@@ -359,7 +370,7 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
       window.removeEventListener("pagehide", handlePageHide);
       window.removeEventListener("pageshow", handlePageShow);
     };
-  }, [loadVoices, stopPolling]);
+  }, [cancelRequests, loadVoices]);
 
   const resetFile = useCallback(() => {
     fileProbeRef.current += 1;
@@ -380,7 +391,7 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
   }, []);
 
   const handleFiles = useCallback(async (files: File[]) => {
-    if (cloningRef.current) return;
+    if (cloneControllerRef.current) return;
     if (files.length > 1) {
       resetFile();
       setFileStatus({ text: "每次只能选择一个音频文件。", error: true });
@@ -424,16 +435,16 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
   }, [maxAudioBytes, probeDuration, resetFile, sizeLabel]);
 
   const handleReset = useCallback(() => {
-    if (cloningRef.current) return;
+    if (cloneControllerRef.current) return;
     setName("");
-    setCreationError(null);
+    if (!awaitingReview) setCreationIssue(null);
     setCreatedId(null);
     setCloneStatus(null);
     resetFile();
-  }, [resetFile]);
+  }, [awaitingReview, resetFile]);
 
   const submitClone = useCallback(async () => {
-    if (cloningRef.current) return;
+    if (awaitingReview || cloneControllerRef.current || deletingRef.current || speechRef.current) return;
 
     const normalizedName = normalizeVoiceName(name);
     const nameError = validateVoiceName(name);
@@ -463,32 +474,30 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
       return;
     }
 
-    cloningRef.current = true;
+    // 提交后立即锁定草稿。解析尚未结束时离开页面，也必须取消本次提交。
+    const controller = new AbortController();
+    cloneControllerRef.current = controller;
+    setCreatedId(null);
+    setCreationIssue(null);
+    setCloneStatus(null);
+    setCloning(true);
     const duration = await probeDuration(file, format);
-    if (!mountedRef.current) {
-      cloningRef.current = false;
-      return;
-    }
+    if (cloneControllerRef.current !== controller) return;
     if (duration !== null && isDurationOutOfRange(duration)) {
-      cloningRef.current = false;
+      cloneControllerRef.current = null;
+      setCloning(false);
       setCloneStatus({ text: durationMessage(duration), error: true });
       return;
     }
 
-    setCreatedId(null);
-    setCreationError(null);
-    setCloning(true);
-    setCloneStatus(null);
+    cloningRef.current = true;
     stopPolling();
     pollAttemptsRef.current = 0;
     listRequestRef.current += 1;
     listControllerRef.current?.abort();
     listControllerRef.current = null;
     setListing(false);
-    setCloneStatus({ text: "正在创建模型，请稍候…" });
 
-    const controller = new AbortController();
-    cloneControllerRef.current = controller;
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -505,12 +514,13 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
         body,
         signal: controller.signal,
       });
-      if (!response.ok) throw new Error(await readErrorMessage(response));
-      const created = parseVoice(await response.json());
-      if (!created) {
-        throw new Error("无法确认模型创建结果，请先到 Fish Audio 检查，避免重复克隆。");
+      if (!response.ok) {
+        const detail = await readErrorMessage(response, `服务返回 HTTP ${response.status}。`);
+        throw new AppError(response.status, detail);
       }
-      if (!mountedRef.current) return;
+      const created = parseVoice(await response.json());
+      if (!created) throw new Error("无法确认模型创建结果。");
+      if (cloneControllerRef.current !== controller) return;
 
       newVoiceId = created.id;
       setVoices((previous) => [...previous.filter((voice) => voice.id !== created.id), created]);
@@ -529,21 +539,21 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
             : { text: "模型已创建，正在准备使用。" },
       );
     } catch (error) {
-      if (!mountedRef.current) return;
-      if (timedOut) {
-        const message = "请求超时，创建结果可能未确认，请先到 Fish Audio 检查，避免重复克隆。";
-        setCloneStatus({ text: message, error: true });
-        setCreationError(message);
-      } else if (!isAbortError(error)) {
-        const message = toErrorMessage(error, cloud);
-        setCloneStatus({ text: message, error: true });
-        setCreationError(message);
+      if (cloneControllerRef.current !== controller) return;
+      if (!timedOut && error instanceof AppError) {
+        setCreationIssue(creationIssueFor(error.status, error.message));
+      } else {
+        const reason = timedOut ? "请求超时，创建结果可能未确认。"
+          : error instanceof TypeError ? "与服务的连接中断。" : "无法确认模型创建结果。";
+        setCreationIssue(creationIssueFor(undefined, reason));
       }
     } finally {
       clearTimeout(timer);
-      if (cloneControllerRef.current === controller) cloneControllerRef.current = null;
-      cloningRef.current = false;
-      if (mountedRef.current) setCloning(false);
+      if (cloneControllerRef.current === controller) {
+        cloneControllerRef.current = null;
+        cloningRef.current = false;
+        setCloning(false);
+      }
     }
 
     if (newVoiceId && mountedRef.current) {
@@ -551,7 +561,7 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
     } else {
       resumePolling(voices);
     }
-  }, [cloud, file, loadVoices, maxAudioBytes, name, probeDuration, resetFile, resumePolling, sizeLabel, stopPolling, voices]);
+  }, [awaitingReview, file, loadVoices, maxAudioBytes, name, probeDuration, resetFile, resumePolling, sizeLabel, stopPolling, voices]);
 
   async function handleSpeak() {
     if (speechRef.current) return;
@@ -593,7 +603,7 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
       }
       const blob = await response.blob();
       if (!blob.size) throw new Error("服务返回的音频为空，请稍后重试。");
-      if (!mountedRef.current) return;
+      if (speechControllerRef.current !== controller) return;
 
       const nextUrl = URL.createObjectURL(blob);
       const previousUrl = audioUrlRef.current;
@@ -602,7 +612,7 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
       if (previousUrl) URL.revokeObjectURL(previousUrl);
       setSpeechStatus({ text: "生成完成，可以试听或下载 MP3。" });
     } catch (error) {
-      if (!mountedRef.current) return;
+      if (speechControllerRef.current !== controller) return;
       if (timedOut) {
         setSpeechStatus({ text: "请求超时，请检查服务是否正常运行。", error: true });
       } else if (!isAbortError(error)) {
@@ -610,9 +620,11 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
       }
     } finally {
       clearTimeout(timer);
-      if (speechControllerRef.current === controller) speechControllerRef.current = null;
-      speechRef.current = false;
-      if (mountedRef.current) setGenerating(false);
+      if (speechControllerRef.current === controller) {
+        speechControllerRef.current = null;
+        speechRef.current = false;
+        setGenerating(false);
+      }
     }
   }
 
@@ -646,7 +658,7 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
       });
       if (!response.ok) throw new Error(await readErrorMessage(response));
       // 204 无响应体，不解析 JSON。
-      if (!mountedRef.current) return;
+      if (deleteControllerRef.current !== controller) return;
       remaining = voices.filter((item) => item.id !== voiceId);
       setVoices(remaining);
       if (createdId === voiceId) setCreatedId(null);
@@ -656,7 +668,7 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
       if (preferredVoiceRef.current === voiceId) preferredVoiceRef.current = null;
       setVoiceStatus({ text: cloud ? "模型已删除（共享声音库与 Fish Audio）。" : "模型已删除（本地与 Fish Audio）。" });
     } catch (error) {
-      if (mountedRef.current) {
+      if (deleteControllerRef.current === controller) {
         if (timedOut) {
           setVoiceStatus({ text: "删除请求超时，结果尚未确认。请先到 Fish Audio 核对模型状态，再刷新声音列表。", error: true });
         } else if (!isAbortError(error)) {
@@ -665,10 +677,12 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
       }
     } finally {
       clearTimeout(timer);
-      if (deleteControllerRef.current === controller) deleteControllerRef.current = null;
-      deletingRef.current = false;
-      if (mountedRef.current) setDeleting(false);
-      resumePolling(remaining);
+      if (deleteControllerRef.current === controller) {
+        deleteControllerRef.current = null;
+        deletingRef.current = false;
+        setDeleting(false);
+        resumePolling(remaining);
+      }
     }
   }, [cloud, createdId, resumePolling, stopPolling, voices]);
 
@@ -698,6 +712,11 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
     void loadVoices({ restart: true });
   }, [loadVoices]);
 
+  const acknowledgeUncertainCreation = useCallback(() => {
+    setCreationIssue(null);
+    setCloneStatus({ text: "已解除提交保护。请确认声音库和 Fish Audio 中不存在该模型，再手动提交。" });
+  }, []);
+
   const goToClone = useCallback(() => navigate("clone"), [navigate]);
 
   return (
@@ -712,10 +731,10 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
             </button>;
           })}
         </nav>
-        <details className="fish-help"><summary><i/>Fish Audio 配置<ChevronRight size={15}/></summary><p>{cloud ? "Fish Audio 密钥由管理员在服务端配置。获准访问的成员共用声音库与账户额度。" : "在项目的 .env 文件中填写 FISH_API_KEY，保存后重启本机服务。"}</p></details>
+        <details className="fish-help"><summary><i/>Fish Audio 配置<ChevronRight size={15}/></summary><p>{cloud ? "Fish Audio 密钥由管理员在服务端配置。本站访客共用声音库与账户额度。" : "在项目的 .env 文件中填写 FISH_API_KEY，保存后重启本机服务。"}</p></details>
       </aside>
       <main className="studio-main" ref={mainRef}>
-        <header className="studio-header"><div><h1>{section.title}</h1><p>{cloud && workspace !== "tts" ? "上传一段 30–90 秒的参考音频，在 Fish Audio 创建私有声音模型，供获准访问的成员在共享声音库中使用。" : section.description}</p></div>
+        <header className="studio-header"><div><h1>{section.title}</h1><p>{cloud && workspace !== "tts" ? "上传 30–90 秒参考音频。所有能打开本站的人都能使用和删除共享声音，公开模式下无需登录。" : section.description}</p></div>
           {workspace !== "tts" && <button className="secondary-button" onClick={() => navigate("library")} title="滚动到克隆页下方的声音库">
             <Layers size={15} aria-hidden="true" />查看声音库
             <span className="library-count" data-pending={pendingCount > 0 ? "true" : undefined} aria-hidden="true">{voices.length}</span>
@@ -725,7 +744,8 @@ export function VoiceStudio({ initialVoices = [], uploadPolicy = LOCAL_UPLOAD_PO
         <div className="workspace-body">
           {workspace !== "tts" && <ClonePanel uploadPolicy={uploadPolicy} name={name} onName={setName} nameHint={nameHint} file={file} fileDuration={fileDuration}
             onFiles={handleFiles} onReset={handleReset} onClearFile={resetFile} onSubmit={submitClone} cloning={cloning} busy={busy} fileStatus={fileStatus}
-            cloneStatus={cloneStatus} creationError={creationError} createdVoice={createdVoice} onUse={useModel}/>}
+            cloneStatus={cloneStatus} creationIssue={creationIssue}
+            onAcknowledgeUncertain={acknowledgeUncertainCreation} createdVoice={createdVoice} onUse={useModel}/>}
           {workspace !== "tts" && <div className="library-section" ref={libraryRef}>
             <LibraryPanel cloud={cloud} voices={orderedVoices} listing={listing} busy={busy} voiceStatus={voiceStatus} selectedId={selectedId}
               onRefresh={refreshVoices} onUse={useModel} onDelete={handleDelete} onClone={goToClone}/>

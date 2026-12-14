@@ -133,12 +133,12 @@ describe("VoiceStudio", () => {
     render(<VoiceStudio uploadPolicy={CLOUD_UPLOAD_POLICY} />);
     const user = userEvent.setup();
     await screen.findByRole("heading", { name: "测试声音" });
-    expect(screen.getByText(/获准访问的成员共用声音库与账户额度/)).toBeTruthy();
-    expect(screen.getByText(/供获准访问的成员在共享声音库中使用/)).toBeTruthy();
+    expect(screen.getByText(/本站访客共用声音库与账户额度/)).toBeTruthy();
+    expect(screen.getByText(/公开模式下无需登录/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "删除模型 测试声音" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog.textContent).toContain("所有获准访问成员共用的云端声音记录和 Fish Audio 上的私有声音");
-    expect(dialog.textContent).toContain("所有成员都将无法再使用，无法恢复");
+    expect(dialog.textContent).toContain("所有访客共用的云端声音记录和 Fish Audio 上的私有声音");
+    expect(dialog.textContent).toContain("所有访客都将无法再使用，无法恢复");
     expect(dialog.textContent).not.toContain("本地记录");
     await user.click(screen.getByRole("button", { name: "确认删除" }));
     await screen.findByText("模型已删除（共享声音库与 Fish Audio）。");
@@ -318,7 +318,7 @@ test("创建失败后可在进度中重试", async () => {
     if (url === "/api/voices" && method === "POST") {
       posts += 1;
       if (posts === 1) {
-        return mockResponse({ status: 502, body: { detail: "上游暂时不可用" } });
+        return mockResponse({ status: 429, body: { detail: "上游明确拒绝" } });
       }
       stored = [created];
       return mockResponse({ status: 201, body: created });
@@ -336,7 +336,7 @@ test("创建失败后可在进度中重试", async () => {
   await user.click(screen.getByRole("button", { name: "提交并在 Fish Audio 创建" }));
 
   expect(await screen.findByText("创建失败")).toBeTruthy();
-  expect(screen.getByText("上游暂时不可用")).toBeTruthy();
+  expect(screen.getByText("上游明确拒绝")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "重试创建" }));
 
   expect(await screen.findByText("创建成功")).toBeTruthy();
@@ -441,7 +441,7 @@ test("刷新警告保留模型，删除失败后仍能选中该模型用于合�
   expect(((await screen.findByLabelText("选择声音")) as HTMLSelectElement).value).toBe("keep");
 });
 
-test("克隆请求超时提示核查结果，保留输入且不自动重试", async () => {
+test("克隆请求超时提示核查结果，隐藏重试入口并保留输入", async () => {
   const defaultHandler = fetchHandler;
   fetchHandler = (url, init) => init?.method === "POST"
     ? new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))
@@ -457,9 +457,76 @@ test("克隆请求超时提示核查结果，保留输入且不自动重试", as
   });
   await act(async () => { await vi.advanceTimersByTimeAsync(200_000); });
   expect(screen.getByText(/创建结果可能未确认/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "重试创建" })).toBeNull();
+  const submit = screen.getByRole("button", { name: "提交并在 Fish Audio 创建" }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  expect(screen.getByText("结果待核对")).toBeTruthy();
   expect((screen.getByLabelText("声音名称") as HTMLInputElement).value).toBe("超时模型");
   expect(screen.getByText("sample.mp3")).toBeTruthy();
   expect(calls.filter(call => call.method === "POST")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "已核对 Fish Audio，解除提交保护" }));
+  expect(submit.disabled).toBe(false);
+  expect(screen.getByText(/请确认声音库和 Fish Audio 中不存在该模型/)).toBeTruthy();
+  expect(calls.filter(call => call.method === "POST")).toHaveLength(1);
+});
+
+test.each([400, 429, 502, 500, 504, 409, 408])("HTTP %i 克隆错误按结果确定性展示重试", async (status) => {
+  const original = fetchHandler;
+  fetchHandler = async (url, init) => init?.method === "POST"
+    ? mockResponse({ status, body: { detail: `服务返回 HTTP ${status}` } })
+    : original(url, init);
+  render(<VoiceStudio />);
+  await screen.findByRole("heading", { name: "测试声音" });
+  await submitSample();
+  const retryable = status === 400 || status === 429;
+  expect(screen.getByText(retryable ? "创建失败" : "结果待核对")).toBeTruthy();
+  expect(screen.getByText(new RegExp(`HTTP ${status}`))).toBeTruthy();
+  expect(Boolean(screen.queryByRole("button", { name: "重试创建" }))).toBe(retryable);
+});
+
+test.each(["断网", "响应损坏", "页面恢复"])("%s 后保留核对提示，阻止表单重复提交", async (reason) => {
+  const old = Promise.withResolvers<Response>();
+  const original = fetchHandler;
+  fetchHandler = async (url, init) => {
+    if (init?.method !== "POST") return original(url, init);
+    if (reason === "断网") throw new TypeError("network detail");
+    if (reason === "响应损坏") return { ...mockResponse({ status: 201 }), json: async () => { throw new SyntaxError("unexpected payload"); } };
+    return old.promise;
+  };
+  render(<VoiceStudio />);
+  await screen.findByRole("heading", { name: "测试声音" });
+  await submitSample();
+  if (reason === "页面恢复") {
+    await restorePage();
+    await act(async () => { old.resolve(mockResponse({ status: 201, body: { id: "old", name: "旧请求", state: "trained" } })); });
+  }
+  expect(screen.getByText("结果待核对")).toBeTruthy();
+  expect(screen.queryByText(/unexpected payload|network detail/)).toBeNull();
+  expect((screen.getByLabelText("声音名称") as HTMLInputElement).value).toBe("延迟读取");
+  await act(async () => {
+    fireEvent.drop(screen.getByLabelText("音频文件"), { dataTransfer: { files: [new File(["audio"], "other.wav")] } });
+  });
+  const submit = screen.getByRole("button", { name: "提交并在 Fish Audio 创建" }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  await act(async () => { fireEvent.submit(submit.form!); });
+  expect(calls.filter(call => call.method === "POST")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "重置本次输入" }));
+  expect(submit.disabled).toBe(true);
+  expect(screen.getByText(/避免重复克隆/)).toBeTruthy();
+});
+
+test("页面恢复后迟到的删除响应不能移除刷新后的声音", async () => {
+  const old = Promise.withResolvers<Response>();
+  const original = fetchHandler;
+  fetchHandler = (url, init) => init?.method === "DELETE" ? old.promise : original(url, init);
+  render(<VoiceStudio />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "删除模型 测试声音" }));
+  await user.click(await screen.findByRole("button", { name: "确认删除" }));
+  expect(calls.filter(call => call.method === "DELETE")).toHaveLength(1);
+  await restorePage();
+  await act(async () => { old.resolve(mockResponse({ status: 204 })); });
+  expect(screen.getByRole("heading", { name: "测试声音" })).toBeTruthy();
 });
 
 test.each([204, 502])("删除返回 %i 后仍继续刷新其他训练中模型", async (status) => {
@@ -506,9 +573,9 @@ test("删除请求超时后保留记录、恢复操作且不自动重试删除",
   expect(calls.filter(call => call.method === "DELETE")).toHaveLength(1);
 });
 
-test("克隆失败后恢复已有训练中模型的轮询", async () => {
+test("克隆明确拒绝后恢复已有训练中模型的轮询", async () => {
   fetchHandler = async (_url, init) => init?.method === "POST"
-    ? mockResponse({ status: 502, body: { detail: "上游暂时不可用" } })
+    ? mockResponse({ status: 429, body: { detail: "上游明确拒绝" } })
     : mockResponse({ body: { voices: [{ id: "pending", name: "训练模型", state: "training" }], warning: null } });
   render(<VoiceStudio />);
   const user = userEvent.setup();
@@ -518,6 +585,7 @@ test("克隆失败后恢复已有训练中模型的轮询", async () => {
   vi.useFakeTimers();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "提交并在 Fish Audio 创建" })); });
   expect(screen.getByText("创建失败")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "重试创建" })).toBeTruthy();
   const gets = calls.filter(call => call.method === "GET").length;
   await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
   expect(calls.filter(call => call.method === "GET")).toHaveLength(gets + 1);
@@ -528,6 +596,10 @@ test("选择文件、立即提交和失败重试共用一次音频读取", async
   const probe = Promise.withResolvers<number | null>();
   const audio = new File(["audio"], "sample.wav", { type: "audio/wav" });
   const read = vi.spyOn(audioDuration, "readAudioFileDuration").mockReturnValue(probe.promise);
+  const originalFetchHandler = fetchHandler;
+  fetchHandler = async (url, init) => init?.method === "POST"
+    ? mockResponse({ status: 429, body: { detail: "上游明确拒绝" } })
+    : originalFetchHandler(url, init);
   render(<VoiceStudio />);
   const user = userEvent.setup();
   await screen.findByRole("heading", { name: "测试声音" });
@@ -541,6 +613,60 @@ test("选择文件、立即提交和失败重试共用一次音频读取", async
   await user.click(screen.getByRole("button", { name: "重试创建" }));
   expect(calls.filter(call => call.method === "POST")).toHaveLength(2);
   expect(read).toHaveBeenCalledOnce();
+});
+
+async function restorePage() {
+  fireEvent(window, new Event("pagehide"));
+  const restored = new Event("pageshow");
+  Object.defineProperty(restored, "persisted", { value: true });
+  await act(async () => { fireEvent(window, restored); });
+}
+
+async function submitSample() {
+  fireEvent.change(screen.getByLabelText("声音名称"), { target: { value: "延迟读取" } });
+  fireEvent.drop(screen.getByLabelText("音频文件"), { dataTransfer: { files: [new File(["audio"], "sample.wav")] } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "提交并在 Fish Audio 创建" })); });
+}
+
+test("提交等待时长期间锁定草稿，页面离开后不上传，恢复后允许重新提交", async () => {
+  const probe = Promise.withResolvers<number | null>();
+  vi.spyOn(audioDuration, "readAudioFileDuration").mockReturnValue(probe.promise);
+  render(<VoiceStudio />);
+  await screen.findByRole("heading", { name: "测试声音" });
+  await submitSample();
+  const remove = screen.getByRole("button", { name: "移除文件" }) as HTMLButtonElement;
+  const locked = remove.disabled && (screen.getByLabelText("声音名称") as HTMLInputElement).disabled;
+  fireEvent.click(remove);
+  await restorePage();
+  await act(async () => { probe.resolve(30); });
+  expect(calls.filter(call => call.method === "POST")).toHaveLength(0);
+  expect(locked).toBe(true);
+  expect(screen.getByText("sample.wav")).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "提交并在 Fish Audio 创建" })); });
+  expect(calls.filter(call => call.method === "POST")).toHaveLength(1);
+});
+
+test("页面恢复后迟到的合成响应不能替换音频或解除新请求的忙状态", async () => {
+  const old = Promise.withResolvers<Response>();
+  const current = Promise.withResolvers<Response>();
+  const original = fetchHandler;
+  let started = 0;
+  fetchHandler = (url, init) => url === "/api/tts"
+    ? (++started === 1 ? old.promise : current.promise)
+    : original(url, init);
+  render(<VoiceStudio />);
+  await screen.findByRole("heading", { name: "测试声音" });
+  fireEvent.click(screen.getByRole("button", { name: "文本转语音" }));
+  fireEvent.change(await screen.findByLabelText("输入文本"), { target: { value: "模拟朗读" } });
+  fireEvent.click(screen.getByRole("button", { name: "生成语音" }));
+  await restorePage();
+  fireEvent.click(screen.getByRole("button", { name: "生成语音" }));
+  await act(async () => { old.resolve(mockResponse({ contentType: "audio/mpeg" })); });
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  expect((screen.getByLabelText("输入文本") as HTMLTextAreaElement).disabled).toBe(true);
+  await act(async () => { current.resolve(mockResponse({ contentType: "audio/mpeg" })); });
+  expect(URL.createObjectURL).toHaveBeenCalledOnce();
+  expect((screen.getByLabelText("输入文本") as HTMLTextAreaElement).disabled).toBe(false);
 });
 
 test("等待音频解析期间卸载组件不会继续发起克隆请求", async () => {

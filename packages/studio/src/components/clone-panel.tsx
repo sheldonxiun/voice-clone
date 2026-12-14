@@ -22,6 +22,8 @@ import styles from "./clone-panel.module.css";
 
 type Message = { text: string; error?: boolean } | null;
 
+export type CreationIssue = { kind: "uncertain" | "rejected"; text: string };
+
 interface ClonePanelProps {
   uploadPolicy?: UploadPolicy;
   name: string;
@@ -37,7 +39,8 @@ interface ClonePanelProps {
   busy: boolean;
   fileStatus: Message;
   cloneStatus: Message;
-  creationError: string | null;
+  creationIssue: CreationIssue | null;
+  onAcknowledgeUncertain: () => void;
   createdVoice: Voice | null;
   onUse: (id: string) => void;
 }
@@ -58,7 +61,8 @@ function Feedback({ message }: { message: Message }) {
 }
 
 export function ClonePanel(props: ClonePanelProps) {
-  const { file, fileDuration, cloning, busy, createdVoice, creationError } = props;
+  const { file, fileDuration, cloning, busy, createdVoice, creationIssue } = props;
+  const awaitingReview = creationIssue?.kind === "uncertain";
   const { sizeLabel, cloud } = props.uploadPolicy ?? LOCAL_UPLOAD_POLICY;
   const audioRequirements = [requirements[0],
     { icon: HardDrive, title: `文件不超过 ${sizeLabel}`, detail: "超过限制请先压缩为 MP3" },
@@ -66,8 +70,8 @@ export function ClonePanel(props: ClonePanelProps) {
   const [dragging, setDragging] = useState(false);
   const progress = useRef<HTMLDivElement>(null);
   const submitted = useRef(false);
-  const showProgress = cloning || Boolean(createdVoice || creationError);
-  const failed = Boolean(creationError) || createdVoice?.state === "failed";
+  const showProgress = cloning || Boolean(createdVoice || creationIssue);
+  const failed = Boolean(creationIssue) || createdVoice?.state === "failed";
   const succeeded = createdVoice?.state === "trained";
   const tone = failed ? "error" : succeeded ? "success" : "active";
   useEffect(() => {
@@ -147,7 +151,7 @@ export function ClonePanel(props: ClonePanelProps) {
           <div className={styles.content}>
             <h2>提交并跟进创建结果</h2>
             <p className={styles.description}>提交后需要等待 Fish Audio 分析并训练，可在声音库查看进度。</p>
-            <button type="submit" className={`primary-button ${styles.submitButton}`} disabled={disabled || Boolean(props.nameHint)}><Plus size={16} aria-hidden="true" />{cloning ? "正在提交…" : "提交并在 Fish Audio 创建"}</button>
+            <button type="submit" className={`primary-button ${styles.submitButton}`} disabled={disabled || Boolean(props.nameHint) || awaitingReview}><Plus size={16} aria-hidden="true" />{cloning ? "正在提交…" : "提交并在 Fish Audio 创建"}</button>
             {showProgress && <div ref={progress} className={styles.progress} data-tone={tone} role="status">
               <div className={styles.progressHead}>
                 <span className={styles.progressIcon} aria-hidden="true">
@@ -155,17 +159,18 @@ export function ClonePanel(props: ClonePanelProps) {
                 </span>
                 <div>
                   <strong>模型创建进度</strong>
-                  <p>{cloning ? "正在创建模型…" : creationError ? "创建失败" : createdVoice?.state === "failed" ? "训练失败" : "创建成功"}</p>
+                  <p>{cloning ? "正在创建模型…" : awaitingReview ? "结果待核对" : creationIssue ? "创建失败" : createdVoice?.state === "failed" ? "训练失败" : "创建成功"}</p>
                 </div>
               </div>
-              {creationError && <p className={styles.error}>{creationError}</p>}
+              {creationIssue && <p className={styles.error}>{creationIssue.text}</p>}
               {createdVoice && <p className={styles.progressDetail}>{createdVoice.state === "trained" ? "模型训练完成！" : `训练状态：${stateNames[createdVoice.state]}`}</p>}
               <div className={styles.progressActions}>
-                {creationError && <button type="button" className="secondary-button" onClick={submit} disabled={disabled}>重试创建</button>}
+                {creationIssue?.kind === "rejected" && <button type="button" className="secondary-button" onClick={submit} disabled={disabled || Boolean(props.nameHint)}>重试创建</button>}
+                {awaitingReview && <button type="button" className="secondary-button" onClick={props.onAcknowledgeUncertain}>已核对 Fish Audio，解除提交保护</button>}
                 {createdVoice?.state === "trained" && <button type="button" className="secondary-button" onClick={() => props.onUse(createdVoice.id)}>使用此模型</button>}
               </div>
             </div>}
-            {props.cloneStatus?.text !== creationError && (!showProgress || props.cloneStatus?.error) && <Feedback message={props.cloneStatus} />}
+            {(!showProgress || props.cloneStatus?.error) && <Feedback message={props.cloneStatus} />}
           </div>
         </section>
       </form>

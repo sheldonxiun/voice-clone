@@ -46,7 +46,7 @@ Wrangler 配置和开发 Secret 仍位于 `deploy/`，本地 D1 显式沿用 `de
 - **状态刷新**：模块级 `Set` 做 single-flight；单个声音 5 秒超时、整次刷新 8 秒预算，剩余不足 250ms 停止并追加 `warning`；单个失败只降级为提示，最后重读数据库再返回。
 - **上传限制**：`Content-Length` 预检后仍按实际累计字节限制请求体（51 MiB），超限立即取消流；时长由 WAV 的 data/byteRate 或 MP3 的 Xing/VBRI/逐帧累计解析。
 - **本机防护**：`assertLocalHost` 校验 Host 属于 `127.0.0.1`/`localhost`/`::1`；`assertLocalWrite` 额外要求 Origin 与 scheme+Host 同源（无 Origin 的 curl 允许）；`apps/local/next.config.mjs` 附加 CSP、X-Frame-Options、nosniff、Referrer-Policy，生产环境不允许 `unsafe-eval`。
-- **前端**：列表请求 30 秒超时，克隆/合成/删除 200 秒超时；`pagehide` 中止在途请求，从 bfcache 恢复时清除忙状态、提示结果不确定并重新加载列表。
+- **前端**：列表请求 30 秒超时，克隆/合成/删除 200 秒超时；`pagehide` 中止在途请求，从 bfcache 恢复时清除忙状态、提示结果不确定并重新加载列表。列表用请求序号，克隆、合成、删除用当前 `AbortController` 判断响应是否仍有效。提交时立即锁定草稿，页面离开后尚未完成的音频解析不得触发上传。克隆结果待核对时，表单和提交处理函数都阻止再次创建。该保护仅存在于当前工作台，解除时不发请求，也不释放 D1 占位。
 
 
 完整安全与行为约束见 [AGENTS](../AGENTS.md)，视觉与交互见 [设计说明](design.md)，本次结构选择见 [决策记录](../.agents/notes/implemented/architecture/2026-12-13-workspace-layout.md)。

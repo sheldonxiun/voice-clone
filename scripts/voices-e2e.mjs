@@ -20,6 +20,7 @@ const dataDir = await mkdtemp(join(tmpdir(), "voice-e2e-"));
 let app, browser, upstream;
 let retainData = false;
 let failSpeech = false;
+let createCalls = 0;
 try {
   const env = { ...process.env, DATA_DIR: dataDir };
   if (!audioPath) {
@@ -27,6 +28,10 @@ try {
     upstream = createServer(async (req, res) => {
       for await (const chunk of req) {} // Consume the multipart upload.
       if (req.method === "POST" && req.url === "/model") {
+        if (++createCalls === 1) {
+          res.writeHead(502).end();
+          return;
+        }
         res.writeHead(201, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ _id: "test-model", state: "created" }));
       } else if (req.method === "GET" && req.url === "/model/test-model") {
@@ -90,7 +95,7 @@ try {
   await page.goto(base);
   if (cloud) {
     await page.getByText("文件不超过 50 MB", { exact: true }).waitFor();
-    assert.equal(await page.getByText(/获准访问的成员共用声音库与账户额度/).count(), 1);
+    assert.equal(await page.getByText(/本站访客共用声音库与账户额度/).count(), 1);
     const crossOrigin = await page.request.post(base + "/api/tts", { headers: { Origin: "https://untrusted.example" }, data: {} });
     assert.equal(crossOrigin.status(), 403, "云端拒绝跨站写请求");
     const headers = (await page.request.get(base)).headers();
@@ -141,11 +146,25 @@ try {
   await page.getByLabel("音频文件").setInputFiles(audioPath ?? {
     name: "sample.wav", mimeType: "audio/wav", buffer: Buffer.from(makeWav(30)),
   });
+  if (!audioPath) {
+    const submit = page.getByRole("button", { name: "提交并在 Fish Audio 创建" });
+    // 失败的云端请求保留同名占位，正常创建使用另一名称。
+    await page.getByLabel("声音名称").fill(`${name}-uncertain`);
+    await submit.click();
+    await page.getByText("结果待核对", { exact: true }).waitFor();
+    assert.equal(await submit.isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "重试创建" }).count(), 0);
+    await checkWidth();
+    await page.getByRole("button", { name: "已核对 Fish Audio，解除提交保护" }).click();
+    await page.getByLabel("声音名称").fill(name);
+    assert.equal(createCalls, 1, "解除保护不能自行提交");
+  }
   const created = page.waitForResponse(r => r.url() === base + "/api/voices" && r.request().method() === "POST", { timeout: 205000 });
   await page.getByRole("button", { name: "提交并在 Fish Audio 创建" }).click();
   const result = await created;
   console.log(new Date().toISOString(), "POST /api/voices", result.status(), name);
   assert.equal(result.status(), 201, !audioPath && result.status() !== 201 ? await result.text() : "创建请求应返回 201");
+  if (!audioPath) assert.equal(createCalls, 2);
   retainData = Boolean(audioPath);
   const { id } = await result.json();
   await switchTo("声音库");
@@ -208,7 +227,7 @@ try {
   if (cloud) {
     const dialog = page.getByRole("alertdialog");
     await dialog.waitFor();
-    assert.ok((await dialog.textContent()).includes("所有获准访问成员共用的云端声音记录和 Fish Audio"));
+    assert.ok((await dialog.textContent()).includes("所有访客共用的云端声音记录和 Fish Audio"));
   }
   const deleted = page.waitForResponse(r => r.url() === base + "/api/voices/" + encodeURIComponent(id) && r.request().method() === "DELETE");
   await page.getByRole("button", { name: "确认删除" }).click();
