@@ -3,7 +3,7 @@
 ## 2026-12-19 发布 v1.1.2.20261219
 
 - [x] 确定补丁版 `v1.1.2.20261219`。`npm run verify`（工程检查、两端类型检查、315 项测试）与 `npm run verify:functional`（两套构建、双端 Edge 模拟验收、workerd 资源检查、Worker dry-run）通过。云端模拟最初因 workerd access violation / stack overflow 失败；将本机 x64 Visual C++ Redistributable 从 14.36 更新到 Microsoft 14.52.37025 后复验通过。模拟测试未访问真实 Fish 或远程 D1；未部署 Cloudflare。
-- [ ] 提交发行准备记录、创建版本标签并推送 `master` 与标签，发布 GitHub Release。只包含本机运行时读取根 `.env` 的修复，不包含开发服务生成的 `next-env.d.ts` 变更。
+- [x] 提交 `c4e1fd2`，创建并推送标签 `v1.1.2.20261219`，推送 `master`，发布[GitHub Release](https://github.com/sheldonxiun/voice-clone/releases/tag/v1.1.2.20261219)。GitHub Actions `50452412817` 的 `verify` 与 `verify:functional` 均通过。发行仅包含本机运行时读取根 `.env` 的修复；未部署 Cloudflare，也未提交开发服务生成的 `next-env.d.ts` 变更。
 
 ## 2026-12-19 修复本机 Next.js 路由读取根环境密钥
 
