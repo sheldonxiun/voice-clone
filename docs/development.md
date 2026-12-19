@@ -24,7 +24,7 @@
 
 ## 配置与数据
 
-复制根 `.env.example` 为 `.env`，填写 FISH_API_KEY。本机入口保持根环境文件加载与系统变量优先级；FISH_MODEL 默认 s2.1-pro-free，FISH_PROXY 为显式可选代理，FISH_API_BASE_URL 默认官方地址。模型白名单见共享包 `fish-models.ts`。
+复制根 `.env.example` 为 `.env`，填写 FISH_API_KEY。本机入口由 `scripts/local.mjs` 加载根环境，并由 `apps/local/src/instrumentation.ts` 在 Node.js 请求运行时再次加载，避免 Next.js server runtime 遗漏根密钥；环境变量仍优先于文件配置。FISH_MODEL 默认 s2.1-pro-free，FISH_PROXY 为显式可选代理，FISH_API_BASE_URL 默认官方地址。模型白名单见共享包 `fish-models.ts`。
 
 DATA_DIR 默认根目录 data，相对路径同样从仓库根解析。不要绕开根启动命令改变数据库位置。云端开发变量保留在 `deploy/.dev.vars`，示例为同目录 `.dev.vars.example`；线上密钥使用 Secret，禁止 FISH_PROXY。
 

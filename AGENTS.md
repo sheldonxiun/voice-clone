@@ -76,7 +76,7 @@ TODO.md                  # 当前任务；验证后勾选
 ## 工作区与路径兼容
 
 - 使用 npm workspaces，单一根锁文件；不单独安装应用依赖。`@voice-clone/shared/*` 为运行时无关规则，`@voice-clone/studio/*` 为共享界面；不得反向引用应用。
-- 根目录命令保持兼容。`scripts/local.mjs` 加载根环境文件并将 DATA_DIR 转为相对仓库根的绝对路径；不要直接从应用目录启动而改变数据位置。
+- 根目录命令保持兼容。`scripts/local.mjs` 加载根环境文件并将 DATA_DIR 转为相对仓库根的绝对路径；`apps/local/src/instrumentation.ts` 在 Node.js server runtime 再加载一次根环境，确保 Next.js 请求处理进程可读取服务端密钥；不要直接从应用目录启动而改变数据位置。
 - `npm run check:project` 拒绝旧根源码、迁移、截图、应用配置及迁移前构建归档回流；当前 `apps/local/.next`、根 `dist` 与 `deploy/.wrangler` 保留各自用途。
 - `deploy/wrangler.jsonc`、`.dev.vars` 与原本地 D1 状态保留；preview 和本地迁移显式使用 `deploy/.wrangler/state`。详细导航见 [文档](docs/README.md)。
 

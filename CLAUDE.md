@@ -79,4 +79,4 @@ npm run cloud:deploy
 
 工程门禁：`npm run verify`；完整模拟验收：`npm run verify:functional`。提交前运行两者，失败不得勾选完成。CI 使用相同命令；详见 [测试矩阵](docs/testing.md)。遵循 `.editorconfig`，检查不得只留在 temp 脚本中。
 
-根命令和单一锁文件保持兼容，先在根目录 `npm install`。应用只能依赖共享包，共享包不能引用应用。根 `.env`、`data/`、`res/`、`deploy/.dev.vars` 和 `deploy/.wrangler/state` 保留；本机统一通过 `scripts/local.mjs` 启动。详细目录和验证步骤见 [开发指南](docs/development.md)。
+根命令和单一锁文件保持兼容，先在根目录 `npm install`。应用只能依赖共享包，共享包不能引用应用。根 `.env`、`data/`、`res/`、`deploy/.dev.vars` 和 `deploy/.wrangler/state` 保留；本机统一通过 `scripts/local.mjs` 启动，Node.js 请求运行时由 `apps/local/src/instrumentation.ts` 确保根环境配置可见。详细目录和验证步骤见 [开发指南](docs/development.md)。
