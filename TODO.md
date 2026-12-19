@@ -1,5 +1,10 @@
 # TODO
 
+## 2026-12-19 发布 v1.1.2.20261219
+
+- [x] 确定补丁版 `v1.1.2.20261219`。`npm run verify`（工程检查、两端类型检查、315 项测试）与 `npm run verify:functional`（两套构建、双端 Edge 模拟验收、workerd 资源检查、Worker dry-run）通过。云端模拟最初因 workerd access violation / stack overflow 失败；将本机 x64 Visual C++ Redistributable 从 14.36 更新到 Microsoft 14.52.37025 后复验通过。模拟测试未访问真实 Fish 或远程 D1；未部署 Cloudflare。
+- [ ] 提交发行准备记录、创建版本标签并推送 `master` 与标签，发布 GitHub Release。只包含本机运行时读取根 `.env` 的修复，不包含开发服务生成的 `next-env.d.ts` 变更。
+
 ## 2026-12-19 修复本机 Next.js 路由读取根环境密钥
 
 - [x] 根 `.env` 在启动器进程可读但最初未进入请求运行时。新增 Node.js instrumentation 重新加载根环境；用临时布尔诊断确认路由运行时已读取非空密钥，首页及声音列表 GET 返回 200。`npm run verify`、`npm run build` 通过；未发送 Fish Audio 写请求，密钥有效性仍未验证。
